@@ -400,6 +400,10 @@ export const crmService = {
     return await apiClient.put(`/crm/requirements/${id}`, requirementData);
   },
 
+  deleteRequirement: async (id) => {
+    return await apiClient.delete(`/crm/requirements/${id}`);
+  },
+
   // ==================== CAMPAIGNS ====================
   getAllCampaigns: async () => {
     try {
@@ -438,6 +442,208 @@ export const crmService = {
     return await apiClient.post(`/crm/campaigns/${id}/recipients`, recipientsData);
   },
 
+  updateCampaign: async (id, campaignData) => {
+    // 1. Try standard PUT /crm/campaigns/{id} first
+    try {
+      return await apiClient.put(`/crm/campaigns/${id}`, campaignData);
+    } catch (err) {
+      // 2. If standard campaign PUT is not supported (404/405), try dedicated WhatsApp campaign update endpoint
+      try {
+        const waPayload = {
+          name: campaignData.name,
+          objective: campaignData.objective || "SEQUENTIAL_FOLLOWUP_5_ROUNDS",
+          description: campaignData.description,
+          sendMode: campaignData.sendMode || "MANUAL",
+          timezone: campaignData.timezone || "Asia/Kolkata",
+          ownerAdminId: campaignData.ownerAdminId ? Number(campaignData.ownerAdminId) : undefined
+        };
+        const waRes = await apiClient.put(`/crm/whatsapp-campaigns/${id}`, waPayload);
+        if (campaignData?.status) {
+          await apiClient.put(`/crm/campaigns/${id}/status`, { status: campaignData.status }).catch(() => {});
+        }
+        return waRes;
+      } catch (waErr) {
+        // Fallback: If both PUT endpoints fail, update status if present
+        if (campaignData?.status) {
+          try {
+            await apiClient.put(`/crm/campaigns/${id}/status`, { status: campaignData.status });
+          } catch {
+            // ignore status fallback error
+          }
+        }
+        throw waErr || err;
+      }
+    }
+  },
+
+  // ==================== SEQUENTIAL / WHATSAPP CAMPAIGNS ====================
+  getWhatsAppCampaignDashboard: async () => {
+    try {
+      return await apiClient.get("/crm/whatsapp-campaigns/dashboard");
+    } catch {
+      return null;
+    }
+  },
+
+  getWhatsAppCampaigns: async (status, page = 0, size = 50) => {
+    try {
+      const params = new URLSearchParams();
+      if (status) params.append("status", status);
+      params.append("page", page);
+      params.append("size", size);
+      const res = await apiClient.get(`/crm/whatsapp-campaigns?${params.toString()}`);
+      if (Array.isArray(res)) return res;
+      if (Array.isArray(res?.content)) return res.content;
+      if (Array.isArray(res?.data)) return res.data;
+      return [];
+    } catch {
+      return [];
+    }
+  },
+
+  getWhatsAppCampaignById: async (id) => {
+    return await apiClient.get(`/crm/whatsapp-campaigns/${id}`);
+  },
+
+  createWhatsAppCampaign: async (data) => {
+    return await apiClient.post("/crm/whatsapp-campaigns", data);
+  },
+
+  updateWhatsAppCampaign: async (id, data) => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${id}`, data);
+  },
+
+  activateWhatsAppCampaign: async (id) => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${id}/activate`, {});
+  },
+
+  pauseWhatsAppCampaign: async (id, reason = "MANUAL_PAUSE") => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${id}/pause`, { reason });
+  },
+
+  resumeWhatsAppCampaign: async (id) => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${id}/resume`, {});
+  },
+
+  cancelWhatsAppCampaign: async (id) => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${id}/cancel`, {});
+  },
+
+  getWhatsAppCampaignReport: async (id) => {
+    try {
+      return await apiClient.get(`/crm/whatsapp-campaigns/${id}/report`);
+    } catch {
+      return null;
+    }
+  },
+
+  getWhatsAppCampaignDueRounds: async () => {
+    try {
+      const res = await apiClient.get("/crm/whatsapp-campaigns/due-rounds");
+      return Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+    } catch {
+      return [];
+    }
+  },
+
+  getWhatsAppCampaignAuditLog: async (id, page = 0, size = 50) => {
+    try {
+      return await apiClient.get(`/crm/whatsapp-campaigns/${id}/audit-log?page=${page}&size=${size}`);
+    } catch {
+      return null;
+    }
+  },
+
+  // Campaign Leads / Membership
+  getWhatsAppCampaignMembers: async (campaignId, status, page = 0, size = 100) => {
+    try {
+      const params = new URLSearchParams();
+      if (status) params.append("status", status);
+      params.append("page", page);
+      params.append("size", size);
+      const res = await apiClient.get(`/crm/whatsapp-campaigns/${campaignId}/leads?${params.toString()}`);
+      if (Array.isArray(res)) return res;
+      if (Array.isArray(res?.content)) return res.content;
+      if (Array.isArray(res?.data)) return res.data;
+      return [];
+    } catch {
+      return [];
+    }
+  },
+
+  addLeadsToWhatsAppCampaign: async (campaignId, leadIds, targetOwnerAdminId) => {
+    return await apiClient.post(`/crm/whatsapp-campaigns/${campaignId}/leads`, {
+      leadIds,
+      targetOwnerAdminId
+    });
+  },
+
+  previewWhatsAppCampaignImport: async (campaignId, file) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return await apiClient.upload(`/crm/whatsapp-campaigns/${campaignId}/leads/import/preview`, formData);
+  },
+
+  confirmWhatsAppCampaignImport: async (campaignId, importData) => {
+    return await apiClient.post(`/crm/whatsapp-campaigns/${campaignId}/leads/import/confirm`, importData);
+  },
+
+  pauseCampaignMembership: async (campaignId, membershipId, reason = "MANUAL") => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${campaignId}/leads/${membershipId}/pause`, { reason });
+  },
+
+  resumeCampaignMembership: async (campaignId, membershipId) => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${campaignId}/leads/${membershipId}/resume`, {});
+  },
+
+  removeCampaignMembership: async (campaignId, membershipId) => {
+    return await apiClient.delete(`/crm/whatsapp-campaigns/${campaignId}/leads/${membershipId}`);
+  },
+
+  // Campaign Rounds
+  getWhatsAppCampaignRounds: async (campaignId) => {
+    try {
+      const res = await apiClient.get(`/crm/whatsapp-campaigns/${campaignId}/rounds`);
+      return Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+    } catch {
+      return [];
+    }
+  },
+
+  getWhatsAppCampaignRoundById: async (campaignId, roundId) => {
+    return await apiClient.get(`/crm/whatsapp-campaigns/${campaignId}/rounds/${roundId}`);
+  },
+
+  createWhatsAppCampaignRound: async (campaignId, roundData) => {
+    return await apiClient.post(`/crm/whatsapp-campaigns/${campaignId}/rounds`, roundData);
+  },
+
+  updateWhatsAppCampaignRound: async (campaignId, roundId, roundData) => {
+    return await apiClient.put(`/crm/whatsapp-campaigns/${campaignId}/rounds/${roundId}`, roundData);
+  },
+
+  deleteWhatsAppCampaignRound: async (campaignId, roundId) => {
+    return await apiClient.delete(`/crm/whatsapp-campaigns/${campaignId}/rounds/${roundId}`);
+  },
+
+  sendWhatsAppCampaignRound: async (campaignId, roundId) => {
+    return await apiClient.post(`/crm/whatsapp-campaigns/${campaignId}/rounds/${roundId}/send`, {});
+  },
+
+  retryWhatsAppCampaignFailedMessages: async (campaignId, roundId, messageIds = null) => {
+    return await apiClient.post(`/crm/whatsapp-campaigns/${campaignId}/rounds/${roundId}/retry`, {
+      messageIds
+    });
+  },
+
+  getWhatsAppCampaignRoundMessages: async (campaignId, roundId, page = 0, size = 50) => {
+    try {
+      return await apiClient.get(`/crm/whatsapp-campaigns/${campaignId}/rounds/${roundId}/messages?page=${page}&size=${size}`);
+    } catch {
+      return null;
+    }
+  },
+
   // ==================== AUDIENCE ====================
   buildAudience: async (filterData) => {
     return await apiClient.post("/crm/audience/build", filterData);
@@ -454,6 +660,10 @@ export const crmService = {
 
   saveAudienceSegment: async (segmentData) => {
     return await apiClient.post("/crm/audience/segments", segmentData);
+  },
+
+  deleteAudienceSegment: async (id) => {
+    return await apiClient.delete(`/crm/audience/segments/${id}`);
   },
 
   // ==================== INDIAMART ====================
@@ -518,19 +728,107 @@ export const crmService = {
 
   getAutomations: async () => {
     try {
-      const res = await apiClient.get("/crm/settings/automations");
-      return Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      let res;
+      try {
+        res = await apiClient.get("/crm/settings/automation");
+      } catch (err) {
+        if (err.status === 404) {
+          res = await apiClient.get("/crm/settings/automations");
+        } else {
+          throw err;
+        }
+      }
+      const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      return list.map((item) => {
+        let parsedPayload = {};
+        if (item.actionPayload) {
+          try {
+            parsedPayload = typeof item.actionPayload === "string" ? JSON.parse(item.actionPayload) : item.actionPayload;
+          } catch {
+            parsedPayload = {};
+          }
+        }
+        return {
+          id: item.id,
+          name: item.name || item.title,
+          title: item.title || item.name,
+          desc: item.description || item.desc,
+          description: item.description || item.desc,
+          trigger: item.triggerEvent || item.trigger || "lead_no_activity",
+          triggerEvent: item.triggerEvent || item.trigger || "LEAD_NO_ACTIVITY",
+          actionType: item.actionType || "create_task",
+          actionPayload: item.actionPayload,
+          actionSubject: parsedPayload.actionSubject || item.actionSubject || "",
+          targetStatus: parsedPayload.targetStatus || item.targetStatus || "",
+          conditionDays: parsedPayload.conditionDays ?? item.conditionDays ?? 7,
+          active: item.isActive !== undefined ? item.isActive : (item.active !== undefined ? item.active : true),
+          isActive: item.isActive !== undefined ? item.isActive : (item.active !== undefined ? item.active : true)
+        };
+      });
     } catch {
       return [];
     }
   },
 
   createAutomation: async (ruleData) => {
-    return await apiClient.post("/crm/settings/automations", ruleData);
+    const payload = {
+      name: (ruleData.name || ruleData.title || "").trim(),
+      description: ruleData.description || ruleData.desc || "",
+      triggerEvent: ruleData.triggerEvent || ruleData.trigger || "LEAD_NO_ACTIVITY",
+      actionType: ruleData.actionType || "CREATE_TASK",
+      actionPayload: typeof ruleData.actionPayload === "string"
+        ? ruleData.actionPayload
+        : JSON.stringify({
+            conditionDays: ruleData.conditionDays ?? 7,
+            actionSubject: ruleData.actionSubject || "",
+            targetStatus: ruleData.targetStatus || ""
+          }),
+      isActive: ruleData.isActive !== undefined ? ruleData.isActive : (ruleData.active !== undefined ? ruleData.active : true)
+    };
+    try {
+      return await apiClient.post("/crm/settings/automation", payload);
+    } catch (err) {
+      if (err.status === 404) {
+        return await apiClient.post("/crm/settings/automations", payload);
+      }
+      throw err;
+    }
   },
 
   updateAutomation: async (id, ruleData) => {
-    return await apiClient.put(`/crm/settings/automations/${id}`, ruleData);
+    const payload = {
+      name: (ruleData.name || ruleData.title || "").trim(),
+      description: ruleData.description || ruleData.desc || "",
+      triggerEvent: ruleData.triggerEvent || ruleData.trigger || "LEAD_NO_ACTIVITY",
+      actionType: ruleData.actionType || "CREATE_TASK",
+      actionPayload: typeof ruleData.actionPayload === "string"
+        ? ruleData.actionPayload
+        : JSON.stringify({
+            conditionDays: ruleData.conditionDays ?? 7,
+            actionSubject: ruleData.actionSubject || "",
+            targetStatus: ruleData.targetStatus || ""
+          }),
+      isActive: ruleData.isActive !== undefined ? ruleData.isActive : (ruleData.active !== undefined ? ruleData.active : true)
+    };
+    try {
+      return await apiClient.put(`/crm/settings/automation/${id}`, payload);
+    } catch (err) {
+      if (err.status === 404) {
+        return await apiClient.put(`/crm/settings/automations/${id}`, payload);
+      }
+      throw err;
+    }
+  },
+
+  deleteAutomation: async (id) => {
+    try {
+      return await apiClient.delete(`/crm/settings/automation/${id}`);
+    } catch (err) {
+      if (err.status === 404) {
+        return await apiClient.delete(`/crm/settings/automations/${id}`);
+      }
+      throw err;
+    }
   },
 
   executeAutomations: async () => {

@@ -14,6 +14,10 @@ import {
   ChevronRight
 } from "lucide-react";
 import { crmService } from "../../services/crmService";
+import {
+  formatFollowUpDate,
+  formatFollowUpTime
+} from "../../utils/sequentialScheduleUtils";
 
 export const NotificationPanel = ({
   isOpen,
@@ -392,7 +396,13 @@ export const NotificationPanel = ({
                         <span>Assigned: <strong>{item.performedByAdminName || "Unassigned"}</strong></span>
                       </div>
 
-                      <span>{item.followUpDate}</span>
+                      <span>
+                        {item.followUpDate ? (
+                          `${formatFollowUpDate(item.followUpDate)}${item.followUpTime ? ` @ ${formatFollowUpTime(item.followUpTime)}` : ""}`
+                        ) : (
+                          "Not Scheduled"
+                        )}
+                      </span>
                     </div>
 
                     {/* Quick Action Buttons */}

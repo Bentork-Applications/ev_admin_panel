@@ -46,6 +46,8 @@ export default function CrmAudienceBuilderPage() {
   const [segmentName, setSegmentName] = useState("");
   const [segmentDescription, setSegmentDescription] = useState("");
   const [savingSegment, setSavingSegment] = useState(false);
+  const [deleteSegmentConfirm, setDeleteSegmentConfirm] = useState(null);
+  const [deletingSegment, setDeletingSegment] = useState(false);
 
   // Builder criteria state (Company + Lead filters)
   const [criteria, setCriteria] = useState({
@@ -192,6 +194,22 @@ export default function CrmAudienceBuilderPage() {
       showToast(err.message || "Failed to save audience segment", "error");
     } finally {
       setSavingSegment(false);
+    }
+  };
+
+  const handleConfirmDeleteSegment = async () => {
+    if (!deleteSegmentConfirm?.id) return;
+    setDeletingSegment(true);
+    try {
+      await crmService.deleteAudienceSegment(deleteSegmentConfirm.id);
+      showToast("Audience segment deleted successfully", "success");
+      setDeleteSegmentConfirm(null);
+      await fetchSavedSegments();
+    } catch (err) {
+      console.error("Delete segment error:", err);
+      showToast(err.message || "Failed to delete audience segment", "error");
+    } finally {
+      setDeletingSegment(false);
     }
   };
 
@@ -590,29 +608,52 @@ export default function CrmAudienceBuilderPage() {
                     </p>
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid #F1F5F9", paddingTop: "14px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid #F1F5F9", paddingTop: "14px", gap: "8px" }}>
                     <span style={{ fontSize: "11px", color: "#94A3B8" }}>
                       {seg.updatedAt || seg.createdAt ? `Updated ${new Date(seg.updatedAt || seg.createdAt).toLocaleDateString()}` : "Ready"}
                     </span>
-                    <button
-                      onClick={() => navigate("/dashboard/crm/campaigns")}
-                      style={{
-                        padding: "6px 14px",
-                        borderRadius: "8px",
-                        backgroundColor: "#16A34A",
-                        color: "#ffffff",
-                        border: "none",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "5px"
-                      }}
-                    >
-                      <Rocket size={13} />
-                      <span>Launch Campaign</span>
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteSegmentConfirm(seg)}
+                        title="Delete Segment"
+                        style={{
+                          padding: "6px 10px",
+                          borderRadius: "8px",
+                          backgroundColor: "#FEF2F2",
+                          color: "#DC2626",
+                          border: "1px solid #FECACA",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "4px"
+                        }}
+                      >
+                        <Trash2 size={13} />
+                        <span>Delete</span>
+                      </button>
+                      <button
+                        onClick={() => navigate("/dashboard/crm/campaigns")}
+                        style={{
+                          padding: "6px 14px",
+                          borderRadius: "8px",
+                          backgroundColor: "#16A34A",
+                          color: "#ffffff",
+                          border: "none",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "5px"
+                        }}
+                      >
+                        <Rocket size={13} />
+                        <span>Launch Campaign</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1184,6 +1225,108 @@ export default function CrmAudienceBuilderPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Delete Segment Confirmation Modal */}
+      {deleteSegmentConfirm && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.5)",
+            backdropFilter: "blur(2px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "16px"
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "420px",
+              padding: "24px",
+              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+              <div
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  borderRadius: "50%",
+                  backgroundColor: "#FEE2E2",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#DC2626",
+                  flexShrink: 0
+                }}
+              >
+                <Trash2 size={20} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>
+                  Delete Audience Segment
+                </h3>
+                <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748B" }}>
+                  This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <p style={{ fontSize: "13px", color: "#334155", margin: "0 0 20px 0", lineHeight: "1.5" }}>
+              Are you sure you want to permanently delete the audience segment{" "}
+              <strong>"{deleteSegmentConfirm.name}"</strong>?
+            </p>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setDeleteSegmentConfirm(null)}
+                disabled={deletingSegment}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  backgroundColor: "#FFFFFF",
+                  color: "#475569",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deletingSegment ? "not-allowed" : "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteSegment}
+                disabled={deletingSegment}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#DC2626",
+                  color: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deletingSegment ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px"
+                }}
+              >
+                {deletingSegment && <RefreshCw size={13} className="animate-spin" />}
+                <span>{deletingSegment ? "Deleting..." : "Delete Segment"}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

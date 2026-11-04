@@ -37,7 +37,8 @@ import {
   FileText,
   ArrowUpDown,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  Sparkles
 } from "lucide-react";
 import { crmService } from "../../../services/crmService";
 import { Toast } from "../../../components/common/Toast";
@@ -48,6 +49,7 @@ import { LogActivityModal } from "../../../components/crm/LogActivityModal";
 import { ExcelLeadImportModal } from "../../../components/crm/ExcelLeadImportModal";
 import { LogLeadMessageModal } from "../../../components/crm/LogLeadMessageModal";
 import { LeadDetailDrawer } from "../../../components/crm/LeadDetailDrawer";
+import { SequentialCampaignManager } from "../../../components/crm/sequential/SequentialCampaignManager";
 
 const SOURCE_BADGES = {
   indiamart: { label: "IndiaMART", bg: "#FFF7ED", color: "#EA580C", border: "#FFEDD5" },
@@ -64,11 +66,31 @@ const SOURCE_BADGES = {
 
 export default function CrmCompaniesContactsPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
 
-  // Navigation View Tab: "companies" | "contacts" | "imported"
-  const [activeTab, setActiveTab] = useState("companies");
+  // Navigation View Tab: "companies" | "contacts" | "imported" | "sequential"
+  const tabParam = searchParams.get("tab");
+  const initialTab = ["companies", "contacts", "imported", "sequential"].includes(tabParam)
+    ? tabParam
+    : location.state?.activeTab || "companies";
+  const [activeTab, setActiveTab] = useState(initialTab);
+
+  useEffect(() => {
+    const currentTab = searchParams.get("tab");
+    if (currentTab && ["companies", "contacts", "imported", "sequential"].includes(currentTab)) {
+      setActiveTab(currentTab);
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (tab) => {
+    setActiveTab(tab);
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      p.set("tab", tab);
+      return p;
+    });
+  };
 
   // Data states
   const [companies, setCompanies] = useState([]);
@@ -939,9 +961,9 @@ export default function CrmCompaniesContactsPage() {
           gap: "10px"
         }}
       >
-        <div style={{ display: "flex", gap: "8px" }}>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <button
-            onClick={() => setActiveTab("companies")}
+            onClick={() => handleTabChange("companies")}
             style={{
               padding: "10px 18px",
               borderRadius: "8px 8px 0 0",
@@ -975,7 +997,7 @@ export default function CrmCompaniesContactsPage() {
           </button>
 
           <button
-            onClick={() => setActiveTab("contacts")}
+            onClick={() => handleTabChange("contacts")}
             style={{
               padding: "10px 18px",
               borderRadius: "8px 8px 0 0",
@@ -1009,7 +1031,7 @@ export default function CrmCompaniesContactsPage() {
           </button>
 
           <button
-            onClick={() => setActiveTab("imported")}
+            onClick={() => handleTabChange("imported")}
             style={{
               padding: "10px 18px",
               borderRadius: "8px 8px 0 0",
@@ -1041,16 +1063,54 @@ export default function CrmCompaniesContactsPage() {
               {filteredImportedLeads.length}
             </span>
           </button>
+
+          <button
+            onClick={() => handleTabChange("sequential")}
+            style={{
+              padding: "10px 18px",
+              borderRadius: "8px 8px 0 0",
+              border: "none",
+              borderBottom: activeTab === "sequential" ? "3px solid #2563EB" : "3px solid transparent",
+              backgroundColor: activeTab === "sequential" ? "#ffffff" : "transparent",
+              color: activeTab === "sequential" ? "#0F172A" : "#64748B",
+              fontSize: "13.5px",
+              fontWeight: activeTab === "sequential" ? 700 : 500,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              transition: "all 0.15s ease"
+            }}
+          >
+            <Sparkles size={16} color={activeTab === "sequential" ? "#2563EB" : "#94A3B8"} />
+            <span>Sequential Follow-up</span>
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: "10px",
+                backgroundColor: activeTab === "sequential" ? "#EFF6FF" : "#F1F5F9",
+                color: activeTab === "sequential" ? "#1D4ED8" : "#64748B"
+              }}
+            >
+              5 Rounds
+            </span>
+          </button>
         </div>
       </div>
 
-      {/* 4. Search & Filter Bar */}
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          borderRadius: "12px",
-          border: "1px solid #E2E8F0",
-          padding: "12px 16px",
+      {activeTab === "sequential" ? (
+        <SequentialCampaignManager showToast={showToast} onLeadsImported={fetchData} />
+      ) : (
+        <>
+          {/* 4. Search & Filter Bar */}
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "12px",
+              border: "1px solid #E2E8F0",
+              padding: "12px 16px",
           marginBottom: "16px",
           display: "flex",
           justifyContent: "space-between",
@@ -1471,6 +1531,27 @@ export default function CrmCompaniesContactsPage() {
               }}
             >
               Deselect All
+            </button>
+
+            <button
+              onClick={() => handleTabChange("sequential")}
+              style={{
+                padding: "8px 16px",
+                borderRadius: "8px",
+                backgroundColor: "#059669",
+                color: "#ffffff",
+                border: "none",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: "7px",
+                boxShadow: "0 2px 6px rgba(5, 150, 105, 0.25)"
+              }}
+            >
+              <Sparkles size={15} />
+              <span>Launch 5-Round Follow-up</span>
             </button>
 
             <button
@@ -2794,6 +2875,8 @@ export default function CrmCompaniesContactsPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* 8. Modals & Drawers */}
 

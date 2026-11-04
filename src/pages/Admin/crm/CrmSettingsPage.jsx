@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Settings, Plus, Edit2, X, CheckCircle2, ShieldAlert, RefreshCw, AlertCircle, Info, Play, Zap, Check } from "lucide-react";
+import { Settings, Plus, Edit2, X, CheckCircle2, ShieldAlert, RefreshCw, AlertCircle, Info, Play, Zap, Check, Trash2 } from "lucide-react";
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
 
@@ -77,6 +77,10 @@ export default function CrmSettingsPage() {
     active: true
   });
   const [savingRule, setSavingRule] = useState(false);
+
+  // Delete rule state
+  const [deleteConfirmRule, setDeleteConfirmRule] = useState(null);
+  const [deletingRule, setDeletingRule] = useState(false);
 
   // Manual execution state
   const [executingLoading, setExecutingLoading] = useState(false);
@@ -157,20 +161,20 @@ export default function CrmSettingsPage() {
     setSavingRule(true);
     try {
       const payload = {
-        title: newRule.name.trim(),
         name: newRule.name.trim(),
+        title: newRule.name.trim(),
         trigger: newRule.trigger,
+        triggerEvent: newRule.trigger ? newRule.trigger.toUpperCase() : "LEAD_NO_ACTIVITY",
         conditionDays: Number(newRule.conditionDays) || 0,
-        actionType: newRule.actionType,
+        actionType: newRule.actionType ? newRule.actionType.toUpperCase() : "CREATE_TASK",
         actionSubject: newRule.actionSubject,
         targetStatus: newRule.targetStatus,
         active: newRule.active,
+        isActive: newRule.active,
         desc: `${newRule.trigger.replace(/_/g, " ")} (${newRule.conditionDays}d) → ${newRule.actionType === "create_task" ? `Create Task: "${newRule.actionSubject}"` : `Update status to: "${newRule.targetStatus}"`}`
       };
 
-      const res = await crmService.createAutomation(payload);
-      const createdItem = res && res.id ? res : { id: Date.now(), ...payload };
-      setAutomations((prev) => [...prev, createdItem]);
+      await crmService.createAutomation(payload);
       showToast("Automation rule configured and saved!", "success");
       setShowAddRuleModal(false);
       setNewRule({
@@ -182,6 +186,7 @@ export default function CrmSettingsPage() {
         targetStatus: "unresponsive",
         active: true
       });
+      await fetchSettings();
     } catch (err) {
       console.error("Failed to save automation rule:", err);
       showToast(err.message || "Failed to save rule on backend", "error");
@@ -198,14 +203,33 @@ export default function CrmSettingsPage() {
 
     // Optimistic UI update
     setAutomations((prev) =>
-      prev.map((a) => (a.id === ruleId ? { ...a, active: updatedStatus } : a))
+      prev.map((a) => (a.id === ruleId ? { ...a, active: updatedStatus, isActive: updatedStatus } : a))
     );
 
     try {
-      await crmService.updateAutomation(ruleId, { ...target, active: updatedStatus }).catch(() => {});
+      await crmService.updateAutomation(ruleId, { ...target, active: updatedStatus, isActive: updatedStatus });
       showToast(`Rule "${target.title || target.name}" set to ${updatedStatus ? "Active" : "Inactive"}`, "success");
     } catch (err) {
+      console.error("Toggle rule error:", err);
       showToast(err.message || "Failed to update rule status", "error");
+      await fetchSettings();
+    }
+  };
+
+  // Delete rule
+  const handleConfirmDeleteRule = async () => {
+    if (!deleteConfirmRule?.id) return;
+    setDeletingRule(true);
+    try {
+      await crmService.deleteAutomation(deleteConfirmRule.id);
+      showToast("Automation rule deleted successfully", "success");
+      setDeleteConfirmRule(null);
+      await fetchSettings();
+    } catch (err) {
+      console.error("Delete rule error:", err);
+      showToast(err.message || "Failed to delete automation rule", "error");
+    } finally {
+      setDeletingRule(false);
     }
   };
 
@@ -474,39 +498,61 @@ export default function CrmSettingsPage() {
                     {a.title || a.name}
                   </div>
 
-                  {/* Active Switch Toggle */}
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: a.active ? "#16A34A" : "#94A3B8" }}>
-                      {a.active ? "Active" : "Inactive"}
-                    </span>
+                  {/* Actions: Active Switch & Delete Button */}
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                      <span style={{ fontSize: "11px", fontWeight: 600, color: a.active ? "#16A34A" : "#94A3B8" }}>
+                        {a.active ? "Active" : "Inactive"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRuleActive(a.id)}
+                        style={{
+                          width: "36px",
+                          height: "20px",
+                          borderRadius: "10px",
+                          backgroundColor: a.active ? "#16A34A" : "#CBD5E1",
+                          border: "none",
+                          cursor: "pointer",
+                          position: "relative",
+                          padding: 0,
+                          transition: "background-color 0.2s"
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: "16px",
+                            height: "16px",
+                            borderRadius: "50%",
+                            backgroundColor: "#ffffff",
+                            position: "absolute",
+                            top: "2px",
+                            left: a.active ? "18px" : "2px",
+                            transition: "left 0.2s",
+                            boxShadow: "0 1px 2px rgba(0,0,0,0.2)"
+                          }}
+                        />
+                      </button>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => handleToggleRuleActive(a.id)}
+                      onClick={() => setDeleteConfirmRule(a)}
+                      title="Delete Rule"
                       style={{
-                        width: "36px",
-                        height: "20px",
-                        borderRadius: "10px",
-                        backgroundColor: a.active ? "#16A34A" : "#CBD5E1",
-                        border: "none",
+                        padding: "4px 6px",
+                        borderRadius: "6px",
+                        backgroundColor: "#FEF2F2",
+                        border: "1px solid #FECACA",
+                        color: "#DC2626",
                         cursor: "pointer",
-                        position: "relative",
-                        padding: 0,
-                        transition: "background-color 0.2s"
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        transition: "all 0.15s"
                       }}
                     >
-                      <div
-                        style={{
-                          width: "16px",
-                          height: "16px",
-                          borderRadius: "50%",
-                          backgroundColor: "#ffffff",
-                          position: "absolute",
-                          top: "2px",
-                          left: a.active ? "18px" : "2px",
-                          transition: "left 0.2s",
-                          boxShadow: "0 1px 2px rgba(0,0,0,0.2)"
-                        }}
-                      />
+                      <Trash2 size={13} />
                     </button>
                   </div>
                 </div>
@@ -849,6 +895,108 @@ export default function CrmSettingsPage() {
                   Done
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Delete Rule Confirmation Modal */}
+      {deleteConfirmRule && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.5)",
+            backdropFilter: "blur(2px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "16px"
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "420px",
+              padding: "24px",
+              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+              <div
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  borderRadius: "50%",
+                  backgroundColor: "#FEE2E2",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#DC2626",
+                  flexShrink: 0
+                }}
+              >
+                <Trash2 size={20} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>
+                  Delete Automation Rule
+                </h3>
+                <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748B" }}>
+                  This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <p style={{ fontSize: "13px", color: "#334155", margin: "0 0 20px 0", lineHeight: "1.5" }}>
+              Are you sure you want to permanently delete the automation rule{" "}
+              <strong>"{deleteConfirmRule.title || deleteConfirmRule.name}"</strong>?
+            </p>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmRule(null)}
+                disabled={deletingRule}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  backgroundColor: "#FFFFFF",
+                  color: "#475569",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deletingRule ? "not-allowed" : "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteRule}
+                disabled={deletingRule}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#DC2626",
+                  color: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deletingRule ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px"
+                }}
+              >
+                {deletingRule && <RefreshCw size={13} className="animate-spin" />}
+                <span>{deletingRule ? "Deleting..." : "Delete Rule"}</span>
+              </button>
             </div>
           </div>
         </div>

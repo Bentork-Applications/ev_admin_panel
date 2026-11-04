@@ -28,6 +28,7 @@ import { ActivityTimeline } from "./ActivityTimeline";
 import { CreateContactModal } from "./CreateContactModal";
 import { CreateCompanyModal } from "./CreateCompanyModal";
 import { CreateOpportunityModal } from "./CreateOpportunityModal";
+import { formatFollowUpDate, formatFollowUpTime } from "../../utils/sequentialScheduleUtils";
 import { LogActivityModal } from "./LogActivityModal";
 
 export const Company360Drawer = ({
@@ -633,7 +634,7 @@ export const Company360Drawer = ({
                           <div style={{ display: "flex", gap: "16px", marginTop: "8px", fontSize: "12px", color: "#6B7280" }}>
                             <span>Est: ₹{ld.estimatedValue ? Number(ld.estimatedValue).toLocaleString("en-IN") : "0"}</span>
                             <span>Contact: {ld.contactName || "-"}</span>
-                            {ld.nextFollowUpDate && <span style={{ color: "#D97706" }}>Follow-up: {ld.nextFollowUpDate}</span>}
+                            <span>Follow-up: {ld.nextFollowUpDate ? `${formatFollowUpDate(ld.nextFollowUpDate)}${ld.nextFollowUpTime ? ` @ ${formatFollowUpTime(ld.nextFollowUpTime)}` : ""}` : "Not Scheduled"}</span>
                           </div>
                         </div>
                       ))}

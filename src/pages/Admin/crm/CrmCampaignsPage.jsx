@@ -18,14 +18,21 @@ import {
   MessageSquare,
   Users,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Sparkles
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
+import { SequentialCampaignManager } from "../../../components/crm/sequential/SequentialCampaignManager";
 
 const PAGE_SIZE = 10;
 
 export default function CrmCampaignsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab") === "sequential" ? "sequential" : "broadcast";
+  const [mainTab, setMainTab] = useState(initialTab);
+
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -292,385 +299,475 @@ export default function CrmCampaignsPage() {
 
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
-      {/* Header */}
+      {/* Top Main Navigation Tabs */}
       <div
         style={{
           display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "16px",
-          flexWrap: "wrap",
-          gap: "12px"
-        }}
-      >
-        <div>
-          <h1 style={{ fontSize: "24px", fontWeight: 700, color: "#0F172A", margin: 0 }}>
-            Campaigns / Posts & Offers
-          </h1>
-          <p style={{ fontSize: "13px", color: "#64748B", margin: "4px 0 0 0" }}>
-            Track marketing posts, offers and their commercial conversion
-          </p>
-        </div>
-
-        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-          <button
-            onClick={() => setShowCreateModal(true)}
-            style={{
-              padding: "9px 16px",
-              borderRadius: "8px",
-              backgroundColor: "#2563EB",
-              color: "#ffffff",
-              border: "none",
-              fontSize: "13px",
-              fontWeight: 600,
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              boxShadow: "0 2px 4px rgba(37, 99, 235, 0.2)"
-            }}
-          >
-            <Plus size={16} />
-            <span>+ Create Campaign</span>
-          </button>
-
-          <button
-            onClick={fetchCampaigns}
-            disabled={loading}
-            title="Refresh"
-            style={{
-              padding: "9px",
-              borderRadius: "8px",
-              backgroundColor: "#ffffff",
-              border: "1px solid #CBD5E1",
-              color: "#475569",
-              cursor: loading ? "not-allowed" : "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center"
-            }}
-          >
-            <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
-          </button>
-        </div>
-      </div>
-
-      {/* Disclaimer on Gateway */}
-      <div
-        style={{
-          marginBottom: "16px",
-          padding: "10px 14px",
-          borderRadius: "8px",
-          backgroundColor: "#F0FDF4",
-          border: "1px solid #BBF7D0",
-          display: "flex",
-          alignItems: "center",
           gap: "8px",
-          fontSize: "12px",
-          color: "#166534"
-        }}
-      >
-        <Info size={16} color="#16A34A" />
-        <span>
-          <strong>Campaign Lifecycle Mode:</strong> Status transitions record internal dispatch states. Direct WhatsApp & Email delivery gateway dispatch requires backend gateway integration.
-        </span>
-      </div>
-
-      {/* Error state with retry */}
-      {error && !loading && (
-        <div
-          style={{
-            marginBottom: "16px",
-            padding: "12px 16px",
-            borderRadius: "8px",
-            backgroundColor: "#FEF2F2",
-            border: "1px solid #FECACA",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            color: "#991B1B",
-            fontSize: "13px"
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <AlertCircle size={16} color="#DC2626" />
-            <span>{error}</span>
-          </div>
-          <button
-            onClick={fetchCampaigns}
-            style={{
-              padding: "4px 12px",
-              borderRadius: "6px",
-              backgroundColor: "#DC2626",
-              color: "#fff",
-              border: "none",
-              fontSize: "12px",
-              fontWeight: 600,
-              cursor: "pointer"
-            }}
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* 3 Metric Cards */}
-      <div className="crm-camp-kpis">
-        <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", padding: "18px 20px", border: "1px solid #E2E8F0", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
-          <span style={{ fontSize: "12px", color: "#64748B", fontWeight: 600 }}>Total Posts / Campaigns</span>
-          <div style={{ fontSize: "24px", fontWeight: 700, color: "#0F172A", marginTop: "4px" }}>
-            {campaigns.length}
-          </div>
-        </div>
-
-        <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", padding: "18px 20px", border: "1px solid #E2E8F0", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
-          <span style={{ fontSize: "12px", color: "#64748B", fontWeight: 600 }}>Total Inquiries Logged</span>
-          <div style={{ fontSize: "24px", fontWeight: 700, color: "#0F172A", marginTop: "4px" }}>
-            {campaigns.reduce((sum, c) => sum + (Number(c.responses) || 0), 0)}
-          </div>
-        </div>
-
-        <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", padding: "18px 20px", border: "1px solid #E2E8F0", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
-          <span style={{ fontSize: "12px", color: "#64748B", fontWeight: 600 }}>Quotes Generated</span>
-          <div style={{ fontSize: "24px", fontWeight: 700, color: "#16A34A", marginTop: "4px" }}>
-            {campaigns.reduce((sum, c) => sum + (Number(c.quotes) || 0), 0)}
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Row */}
-      <div
-        style={{
-          display: "flex",
-          gap: "10px",
-          alignItems: "center",
-          marginBottom: "16px",
+          marginBottom: "20px",
+          borderBottom: "1px solid #E2E8F0",
+          paddingBottom: "12px",
           flexWrap: "wrap"
         }}
       >
-        <div style={{ position: "relative", minWidth: "220px", flex: "1 1 220px" }}>
-          <Search size={16} color="#94A3B8" style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)" }} />
-          <input
-            type="text"
-            placeholder="Search campaign name..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "9px 12px 9px 36px",
-              borderRadius: "8px",
-              border: "1px solid #CBD5E1",
-              fontSize: "13px",
-              boxSizing: "border-box"
-            }}
-          />
-        </div>
-
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
-          style={{ padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff" }}
+        <button
+          type="button"
+          onClick={() => {
+            setMainTab("broadcast");
+            setSearchParams((prev) => {
+              const p = new URLSearchParams(prev);
+              p.set("tab", "broadcast");
+              return p;
+            });
+          }}
+          style={{
+            padding: "10px 18px",
+            borderRadius: "10px",
+            fontSize: "13.5px",
+            fontWeight: 700,
+            border: mainTab === "broadcast" ? "2px solid #2563EB" : "1px solid #CBD5E1",
+            backgroundColor: mainTab === "broadcast" ? "#EFF6FF" : "#FFFFFF",
+            color: mainTab === "broadcast" ? "#1D4ED8" : "#475569",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            boxShadow: mainTab === "broadcast" ? "0 2px 6px rgba(37,99,235,0.15)" : "none",
+            transition: "all 0.15s ease"
+          }}
         >
-          <option value="ALL">All Types</option>
-          <option value="POST">Post</option>
-          <option value="OFFER">Offer</option>
-          <option value="EMAIL">Email</option>
-        </select>
+          <Megaphone size={16} color={mainTab === "broadcast" ? "#2563EB" : "#64748B"} />
+          <span>Standard Broadcast Campaigns & Offers</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMainTab("sequential");
+            setSearchParams((prev) => {
+              const p = new URLSearchParams(prev);
+              p.set("tab", "sequential");
+              return p;
+            });
+          }}
+          style={{
+            padding: "10px 18px",
+            borderRadius: "10px",
+            fontSize: "13.5px",
+            fontWeight: 700,
+            border: mainTab === "sequential" ? "2px solid #2563EB" : "1px solid #CBD5E1",
+            backgroundColor: mainTab === "sequential" ? "#EFF6FF" : "#FFFFFF",
+            color: mainTab === "sequential" ? "#1D4ED8" : "#475569",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            boxShadow: mainTab === "sequential" ? "0 2px 6px rgba(37,99,235,0.15)" : "none",
+            transition: "all 0.15s ease"
+          }}
+        >
+          <Sparkles size={16} color={mainTab === "sequential" ? "#2563EB" : "#64748B"} />
+          <span>5-Round Sequential Follow-up</span>
+          <span
+            style={{
+              fontSize: "10.5px",
+              padding: "2px 8px",
+              borderRadius: "12px",
+              backgroundColor: mainTab === "sequential" ? "#DBEAFE" : "#EFF6FF",
+              color: "#2563EB",
+              fontWeight: 700
+            }}
+          >
+            5 Rounds
+          </span>
+        </button>
       </div>
 
-      {/* Table */}
-      <div
-        style={{
-          backgroundColor: "#ffffff",
-          borderRadius: "14px",
-          border: "1px solid #E2E8F0",
-          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
-          overflow: "hidden"
-        }}
-      >
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
-            <thead>
-              <tr style={{ backgroundColor: "#F8FAFC", borderBottom: "1px solid #E2E8F0", textAlign: "left", color: "#64748B" }}>
-                <th style={{ padding: "12px 16px", fontWeight: 600 }}>CAMPAIGN / POST</th>
-                <th style={{ padding: "12px 16px", fontWeight: 600 }}>TYPE</th>
-                <th style={{ padding: "12px 16px", fontWeight: 600 }}>TARGET AUDIENCE</th>
-                <th style={{ padding: "12px 16px", fontWeight: 600 }}>DATE / STATUS</th>
-                <th style={{ padding: "12px 16px", fontWeight: 600 }}>RECIPIENTS</th>
-                <th style={{ padding: "12px 16px", fontWeight: 600 }}>RESPONSES</th>
-                <th style={{ padding: "12px 16px", fontWeight: 600, textAlign: "right" }}>ACTIONS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                [1, 2, 3, 4].map((i) => (
-                  <tr key={i} style={{ borderBottom: "1px solid #F1F5F9" }}>
-                    <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "140px" }} /></td>
-                    <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "60px" }} /></td>
-                    <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "120px" }} /></td>
-                    <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "90px" }} /></td>
-                    <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "40px" }} /></td>
-                    <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "40px" }} /></td>
-                    <td style={{ padding: "14px 16px", textAlign: "right" }}><div className="crm-camp-skeleton" style={{ width: "70px", marginLeft: "auto" }} /></td>
-                  </tr>
-                ))
-              ) : filteredCampaigns.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: "40px", textAlign: "center", color: "#64748B" }}>
-                    No campaigns found. Click <strong>+ Create Campaign</strong> to start.
-                  </td>
-                </tr>
-              ) : (
-                paginatedCampaigns.map((c) => {
-                  const status = (c.status || "DRAFT").toUpperCase();
-                  return (
-                    <tr key={c.id} style={{ borderBottom: "1px solid #F1F5F9" }}>
-                      <td style={{ padding: "12px 16px", fontWeight: 600, color: "#0F172A" }}>
-                        {c.name || c.title || "—"}
-                      </td>
-                      <td style={{ padding: "12px 16px", color: "#334155" }}>
-                        <span
-                          style={{
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            padding: "2px 8px",
-                            borderRadius: "10px",
-                            backgroundColor: "#F1F5F9",
-                            color: "#475569"
-                          }}
-                        >
-                          {c.type || "Post"}
-                        </span>
-                      </td>
-                      <td style={{ padding: "12px 16px", color: "#64748B" }}>
-                        {c.targetAudience || "All Customers"}
-                      </td>
-                      <td style={{ padding: "12px 16px" }}>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "2px 8px",
-                            borderRadius: "12px",
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            backgroundColor:
-                              status === "COMPLETED" || status === "SENT"
-                                ? "#DCFCE7"
-                                : status === "SCHEDULED"
-                                ? "#FEF3C7"
-                                : "#F1F5F9",
-                            color:
-                              status === "COMPLETED" || status === "SENT"
-                                ? "#16A34A"
-                                : status === "SCHEDULED"
-                                ? "#D97706"
-                                : "#475569"
-                          }}
-                        >
-                          {c.status || "Draft"}
-                        </span>
-                      </td>
-                      <td style={{ padding: "12px 16px", color: "#334155" }}>{c.recipients ?? "—"}</td>
-                      <td style={{ padding: "12px 16px", color: "#334155" }}>{c.responses ?? "—"}</td>
-                      <td style={{ padding: "12px 16px", textAlign: "right" }}>
-                        <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
-                          <button
-                            onClick={() => setSelectedCampaign(c)}
-                            style={{
-                              padding: "4px 10px",
-                              borderRadius: "6px",
-                              backgroundColor: "#EFF6FF",
-                              color: "#2563EB",
-                              border: "1px solid #BFDBFE",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              cursor: "pointer",
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "4px"
-                            }}
-                          >
-                            <Send size={11} />
-                            <span>Dispatch / Stats</span>
-                          </button>
-
-                          {status === "DRAFT" && (
-                            <button
-                              onClick={() => handleSendCampaign(c.id)}
-                              disabled={sendingLoading}
-                              style={{
-                                padding: "4px 10px",
-                                borderRadius: "6px",
-                                backgroundColor: "#16A34A",
-                                color: "#fff",
-                                border: "none",
-                                fontSize: "11px",
-                                fontWeight: 600,
-                                cursor: sendingLoading ? "not-allowed" : "pointer"
-                              }}
-                            >
-                              Send Now
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination Footer */}
-        {!loading && filteredCampaigns.length > PAGE_SIZE && (
+      {mainTab === "sequential" ? (
+        <SequentialCampaignManager showToast={showToast} onLeadsImported={fetchCampaigns} />
+      ) : (
+        <>
+          {/* Header */}
           <div
             style={{
-              padding: "10px 16px",
-              borderTop: "1px solid #E2E8F0",
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
-              backgroundColor: "#FAFBFD",
-              fontSize: "12px",
-              color: "#64748B"
+              marginBottom: "16px",
+              flexWrap: "wrap",
+              gap: "12px"
             }}
           >
             <div>
-              Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(filteredCampaigns.length, currentPage * PAGE_SIZE)} of {filteredCampaigns.length}
+              <h1 style={{ fontSize: "24px", fontWeight: 700, color: "#0F172A", margin: 0 }}>
+                Broadcast Campaigns & Offers
+              </h1>
+              <p style={{ fontSize: "13px", color: "#64748B", margin: "4px 0 0 0" }}>
+                Track marketing posts, offers and their commercial conversion
+              </p>
             </div>
-            <div style={{ display: "flex", gap: "6px" }}>
+
+            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
               <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
+                onClick={() => setShowCreateModal(true)}
                 style={{
-                  padding: "4px 8px",
-                  borderRadius: "4px",
-                  border: "1px solid #CBD5E1",
-                  backgroundColor: currentPage === 1 ? "#F1F5F9" : "#fff",
-                  cursor: currentPage === 1 ? "not-allowed" : "pointer"
+                  padding: "9px 16px",
+                  borderRadius: "8px",
+                  backgroundColor: "#2563EB",
+                  color: "#ffffff",
+                  border: "none",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  boxShadow: "0 2px 4px rgba(37, 99, 235, 0.2)"
                 }}
               >
-                <ChevronLeft size={13} />
+                <Plus size={16} />
+                <span>+ Create Campaign</span>
               </button>
-              <span style={{ padding: "0 6px", fontWeight: 600 }}>{currentPage} / {totalPages}</span>
+
               <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
+                onClick={fetchCampaigns}
+                disabled={loading}
+                title="Refresh"
                 style={{
-                  padding: "4px 8px",
-                  borderRadius: "4px",
+                  padding: "9px",
+                  borderRadius: "8px",
+                  backgroundColor: "#ffffff",
                   border: "1px solid #CBD5E1",
-                  backgroundColor: currentPage >= totalPages ? "#F1F5F9" : "#fff",
-                  cursor: currentPage >= totalPages ? "not-allowed" : "pointer"
+                  color: "#475569",
+                  cursor: loading ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center"
                 }}
               >
-                <ChevronRight size={13} />
+                <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
               </button>
             </div>
           </div>
-        )}
-      </div>
+
+          {/* Disclaimer on Gateway */}
+          <div
+            style={{
+              marginBottom: "16px",
+              padding: "10px 14px",
+              borderRadius: "8px",
+              backgroundColor: "#F0FDF4",
+              border: "1px solid #BBF7D0",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              fontSize: "12px",
+              color: "#166534"
+            }}
+          >
+            <Info size={16} color="#16A34A" />
+            <span>
+              <strong>Campaign Lifecycle Mode:</strong> Status transitions record internal dispatch states. Direct WhatsApp & Email delivery gateway dispatch requires backend gateway integration.
+            </span>
+          </div>
+
+          {/* Error state with retry */}
+          {error && !loading && (
+            <div
+              style={{
+                marginBottom: "16px",
+                padding: "12px 16px",
+                borderRadius: "8px",
+                backgroundColor: "#FEF2F2",
+                border: "1px solid #FECACA",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                color: "#991B1B",
+                fontSize: "13px"
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <AlertCircle size={16} color="#DC2626" />
+                <span>{error}</span>
+              </div>
+              <button
+                onClick={fetchCampaigns}
+                style={{
+                  padding: "4px 12px",
+                  borderRadius: "6px",
+                  backgroundColor: "#DC2626",
+                  color: "#fff",
+                  border: "none",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {/* 3 Metric Cards */}
+          <div className="crm-camp-kpis">
+            <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", padding: "18px 20px", border: "1px solid #E2E8F0", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
+              <span style={{ fontSize: "12px", color: "#64748B", fontWeight: 600 }}>Total Posts / Campaigns</span>
+              <div style={{ fontSize: "24px", fontWeight: 700, color: "#0F172A", marginTop: "4px" }}>
+                {campaigns.length}
+              </div>
+            </div>
+
+            <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", padding: "18px 20px", border: "1px solid #E2E8F0", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
+              <span style={{ fontSize: "12px", color: "#64748B", fontWeight: 600 }}>Total Inquiries Logged</span>
+              <div style={{ fontSize: "24px", fontWeight: 700, color: "#0F172A", marginTop: "4px" }}>
+                {campaigns.reduce((sum, c) => sum + (Number(c.responses) || 0), 0)}
+              </div>
+            </div>
+
+            <div style={{ backgroundColor: "#ffffff", borderRadius: "14px", padding: "18px 20px", border: "1px solid #E2E8F0", boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
+              <span style={{ fontSize: "12px", color: "#64748B", fontWeight: 600 }}>Quotes Generated</span>
+              <div style={{ fontSize: "24px", fontWeight: 700, color: "#16A34A", marginTop: "4px" }}>
+                {campaigns.reduce((sum, c) => sum + (Number(c.quotes) || 0), 0)}
+              </div>
+            </div>
+          </div>
+
+          {/* Filter Row */}
+          <div
+            style={{
+              display: "flex",
+              gap: "10px",
+              alignItems: "center",
+              marginBottom: "16px",
+              flexWrap: "wrap"
+            }}
+          >
+            <div style={{ position: "relative", minWidth: "220px", flex: "1 1 220px" }}>
+              <Search size={16} color="#94A3B8" style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)" }} />
+              <input
+                type="text"
+                placeholder="Search campaign name..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "9px 12px 9px 36px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  fontSize: "13px",
+                  boxSizing: "border-box"
+                }}
+              />
+            </div>
+
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              style={{ padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff" }}
+            >
+              <option value="ALL">All Types</option>
+              <option value="POST">Post</option>
+              <option value="OFFER">Offer</option>
+              <option value="EMAIL">Email</option>
+            </select>
+          </div>
+
+          {/* Table */}
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              border: "1px solid #E2E8F0",
+              boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+              overflow: "hidden"
+            }}
+          >
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                <thead>
+                  <tr style={{ backgroundColor: "#F8FAFC", borderBottom: "1px solid #E2E8F0", textAlign: "left", color: "#64748B" }}>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>CAMPAIGN / POST</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>TYPE</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>TARGET AUDIENCE</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>DATE / STATUS</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>RECIPIENTS</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>RESPONSES</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600, textAlign: "right" }}>ACTIONS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    [1, 2, 3, 4].map((i) => (
+                      <tr key={i} style={{ borderBottom: "1px solid #F1F5F9" }}>
+                        <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "140px" }} /></td>
+                        <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "60px" }} /></td>
+                        <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "120px" }} /></td>
+                        <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "90px" }} /></td>
+                        <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "40px" }} /></td>
+                        <td style={{ padding: "14px 16px" }}><div className="crm-camp-skeleton" style={{ width: "40px" }} /></td>
+                        <td style={{ padding: "14px 16px", textAlign: "right" }}><div className="crm-camp-skeleton" style={{ width: "70px", marginLeft: "auto" }} /></td>
+                      </tr>
+                    ))
+                  ) : filteredCampaigns.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: "40px", textAlign: "center", color: "#64748B" }}>
+                        No campaigns found. Click <strong>+ Create Campaign</strong> to start.
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedCampaigns.map((c) => {
+                      const status = (c.status || "DRAFT").toUpperCase();
+                      return (
+                        <tr key={c.id} style={{ borderBottom: "1px solid #F1F5F9" }}>
+                          <td style={{ padding: "12px 16px", fontWeight: 600, color: "#0F172A" }}>
+                            {c.name || c.title || "—"}
+                          </td>
+                          <td style={{ padding: "12px 16px", color: "#334155" }}>
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                fontWeight: 600,
+                                padding: "2px 8px",
+                                borderRadius: "10px",
+                                backgroundColor: "#F1F5F9",
+                                color: "#475569"
+                              }}
+                            >
+                              {c.type || "Post"}
+                            </span>
+                          </td>
+                          <td style={{ padding: "12px 16px", color: "#64748B" }}>
+                            {c.targetAudience || "All Customers"}
+                          </td>
+                          <td style={{ padding: "12px 16px" }}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "2px 8px",
+                                borderRadius: "12px",
+                                fontSize: "11px",
+                                fontWeight: 600,
+                                backgroundColor:
+                                  status === "COMPLETED" || status === "SENT"
+                                    ? "#DCFCE7"
+                                    : status === "SCHEDULED"
+                                    ? "#FEF3C7"
+                                    : "#F1F5F9",
+                                color:
+                                  status === "COMPLETED" || status === "SENT"
+                                    ? "#16A34A"
+                                    : status === "SCHEDULED"
+                                    ? "#D97706"
+                                    : "#475569"
+                              }}
+                            >
+                              {c.status || "Draft"}
+                            </span>
+                          </td>
+                          <td style={{ padding: "12px 16px", color: "#334155" }}>{c.recipients ?? "—"}</td>
+                          <td style={{ padding: "12px 16px", color: "#334155" }}>{c.responses ?? "—"}</td>
+                          <td style={{ padding: "12px 16px", textAlign: "right" }}>
+                            <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
+                              <button
+                                onClick={() => setSelectedCampaign(c)}
+                                style={{
+                                  padding: "4px 10px",
+                                  borderRadius: "6px",
+                                  backgroundColor: "#EFF6FF",
+                                  color: "#2563EB",
+                                  border: "1px solid #BFDBFE",
+                                  fontSize: "11px",
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "4px"
+                                }}
+                              >
+                                <Send size={11} />
+                                <span>Dispatch / Stats</span>
+                              </button>
+
+                              {status === "DRAFT" && (
+                                <button
+                                onClick={() => handleSendCampaign(c.id)}
+                                disabled={sendingLoading}
+                                style={{
+                                  padding: "4px 10px",
+                                  borderRadius: "6px",
+                                  backgroundColor: "#16A34A",
+                                  color: "#fff",
+                                  border: "none",
+                                  fontSize: "11px",
+                                  fontWeight: 600,
+                                  cursor: sendingLoading ? "not-allowed" : "pointer"
+                                }}
+                              >
+                                Send Now
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Footer */}
+          {!loading && filteredCampaigns.length > PAGE_SIZE && (
+            <div
+              style={{
+                padding: "10px 16px",
+                borderTop: "1px solid #E2E8F0",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                backgroundColor: "#FAFBFD",
+                fontSize: "12px",
+                color: "#64748B"
+              }}
+            >
+              <div>
+                Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(filteredCampaigns.length, currentPage * PAGE_SIZE)} of {filteredCampaigns.length}
+              </div>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  style={{
+                    padding: "4px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid #CBD5E1",
+                    backgroundColor: currentPage === 1 ? "#F1F5F9" : "#fff",
+                    cursor: currentPage === 1 ? "not-allowed" : "pointer"
+                  }}
+                >
+                  <ChevronLeft size={13} />
+                </button>
+                <span style={{ padding: "0 6px", fontWeight: 600 }}>{currentPage} / {totalPages}</span>
+                <button
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage >= totalPages}
+                  style={{
+                    padding: "4px 8px",
+                    borderRadius: "4px",
+                    border: "1px solid #CBD5E1",
+                    backgroundColor: currentPage >= totalPages ? "#F1F5F9" : "#fff",
+                    cursor: currentPage >= totalPages ? "not-allowed" : "pointer"
+                  }}
+                >
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </>
+    )}
 
       {/* Step 1: Create Campaign Modal */}
       {showCreateModal && (

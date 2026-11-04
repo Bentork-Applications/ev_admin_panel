@@ -44,6 +44,10 @@ import {
   formatFileSize,
   getSessionAttachment
 } from "../../utils/crmAttachmentUtils";
+import {
+  formatFollowUpDate,
+  formatFollowUpTime
+} from "../../utils/sequentialScheduleUtils";
 
 const formatINR = (amount) => {
   if (amount == null || amount === "" || isNaN(Number(amount))) return "—";
@@ -1729,9 +1733,15 @@ export const LeadDetailDrawer = ({
 
                     <div>
                       <span style={{ color: "#64748B", fontSize: "11px", display: "block", marginBottom: "2px" }}>Next Follow-up</span>
-                      <div style={{ display: "flex", alignItems: "center", gap: "5px", color: "#D97706", fontWeight: 600 }}>
-                        <Calendar size={14} />
-                        <span>{lead.nextFollowUpDate ? formatDateOnly(lead.nextFollowUpDate) : "—"}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "5px", color: (lead.nextFollowUpDate || lead.followUpDate) ? "#D97706" : "#64748B", fontWeight: 600 }}>
+                        <Calendar size={14} color={(lead.nextFollowUpDate || lead.followUpDate) ? "#D97706" : "#94A3B8"} />
+                        <span>
+                          {(lead.nextFollowUpDate || lead.followUpDate) ? (
+                            `${formatFollowUpDate(lead.nextFollowUpDate || lead.followUpDate)}${(lead.nextFollowUpTime || lead.followUpTime) ? ` at ${formatFollowUpTime(lead.nextFollowUpTime || lead.followUpTime)}` : ""}`
+                          ) : (
+                            "Not Scheduled"
+                          )}
+                        </span>
                       </div>
                     </div>
 

@@ -9,7 +9,8 @@ import {
   TrendingUp,
   ChevronLeft,
   ChevronRight,
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from "lucide-react";
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
@@ -28,6 +29,10 @@ export default function CrmRequirementsPage() {
 
   // Convert to Opp modal state
   const [convertModalReq, setConvertModalReq] = useState(null);
+
+  // Delete requirement state
+  const [deleteConfirmReq, setDeleteConfirmReq] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Filters
   const [productFilter, setProductFilter] = useState("ALL");
@@ -156,23 +161,34 @@ export default function CrmRequirementsPage() {
 
       if (editingId) {
         await crmService.updateRequirement(editingId, payload);
-        setRequirements((prev) =>
-          prev.map((r) => (r.id === editingId ? { ...r, ...payload } : r))
-        );
         showToast("Requirement updated successfully", "success");
       } else {
-        const res = await crmService.createRequirement(payload);
-        const createdItem =
-          res && typeof res === "object" && res.id ? res : { id: Date.now(), ...payload };
-        setRequirements((prev) => [createdItem, ...prev]);
+        await crmService.createRequirement(payload);
         showToast("Requirement saved successfully", "success");
       }
 
       setShowModal(false);
       setEditingId(null);
+      await fetchData();
     } catch (err) {
       console.error("Failed to save requirement:", err);
       showToast(err.message || "Failed to save requirement", "error");
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirmReq?.id) return;
+    setDeleting(true);
+    try {
+      await crmService.deleteRequirement(deleteConfirmReq.id);
+      showToast("Requirement deleted successfully", "success");
+      setDeleteConfirmReq(null);
+      await fetchData();
+    } catch (err) {
+      console.error("Failed to delete requirement:", err);
+      showToast(err.message || "Failed to delete requirement", "error");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -480,6 +496,27 @@ export default function CrmRequirementsPage() {
                           <TrendingUp size={12} />
                           <span>Convert</span>
                         </button>
+
+                        <button
+                          onClick={() => setDeleteConfirmReq(req)}
+                          title="Delete Requirement"
+                          style={{
+                            padding: "4px 8px",
+                            borderRadius: "6px",
+                            backgroundColor: "#FEF2F2",
+                            border: "1px solid #FECACA",
+                            color: "#DC2626",
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "3px"
+                          }}
+                        >
+                          <Trash2 size={12} />
+                          <span>Delete</span>
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -750,6 +787,109 @@ export default function CrmRequirementsPage() {
           }}
           showToast={showToast}
         />
+      )}
+      {/* Delete Requirement Confirmation Modal */}
+      {deleteConfirmReq && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.5)",
+            backdropFilter: "blur(2px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 1000,
+            padding: "16px"
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "420px",
+              padding: "24px",
+              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+              <div
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  borderRadius: "50%",
+                  backgroundColor: "#FEE2E2",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#DC2626",
+                  flexShrink: 0
+                }}
+              >
+                <Trash2 size={20} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>
+                  Delete Requirement
+                </h3>
+                <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748B" }}>
+                  This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <p style={{ fontSize: "13px", color: "#334155", margin: "0 0 20px 0", lineHeight: "1.5" }}>
+              Are you sure you want to permanently delete the requirement for{" "}
+              <strong>{deleteConfirmReq.company || deleteConfirmReq.companyName || "this company"}</strong> (
+              {deleteConfirmReq.product || deleteConfirmReq.productCategory || "Product"})?
+            </p>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmReq(null)}
+                disabled={deleting}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  backgroundColor: "#FFFFFF",
+                  color: "#475569",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deleting ? "not-allowed" : "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#DC2626",
+                  color: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deleting ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px"
+                }}
+              >
+                {deleting && <RefreshCw size={13} className="animate-spin" />}
+                <span>{deleting ? "Deleting..." : "Delete Requirement"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -38,6 +38,7 @@ import { LeadDetailDrawer } from "../../../components/crm/LeadDetailDrawer";
 import { LeadSummaryCards } from "../../../components/crm/LeadSummaryCards";
 import { BulkLeadUploadModal } from "../../../components/crm/BulkLeadUploadModal";
 import { LogLeadMessageModal } from "../../../components/crm/LogLeadMessageModal";
+import { getFollowUpStatus } from "../../../utils/sequentialScheduleUtils";
 
 const SUB_VIEWS = [
   { id: "all", label: "All leads" },
@@ -54,47 +55,11 @@ const MONTH_NAMES = [
 
 // Helper to determine follow-up status (Overdue / Today / Upcoming / None)
 const getFollowUpInfo = (lead) => {
-  if (!lead.nextFollowUpDate) {
-    return { type: "none", label: "—", isOverdue: false, isToday: false };
-  }
-
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const followUpDateStr = typeof lead.nextFollowUpDate === "string" 
-    ? lead.nextFollowUpDate.slice(0, 10) 
-    : "";
-
-  const timeStr = lead.nextFollowUpTime ? ` at ${lead.nextFollowUpTime.slice(0, 5)}` : "";
+  const dateVal = lead.nextFollowUpDate || lead.followUpDate;
+  const timeVal = lead.nextFollowUpTime || lead.followUpTime;
   const s = (lead.status || "").toLowerCase().trim();
   const isClosed = s === "converted" || s === "lost";
-
-  if (followUpDateStr === todayStr) {
-    return {
-      type: "today",
-      label: `Today${timeStr}`,
-      isOverdue: false,
-      isToday: true
-    };
-  } else if (followUpDateStr < todayStr && !isClosed) {
-    const diffMs = new Date(todayStr).getTime() - new Date(followUpDateStr).getTime();
-    const diffDays = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24)));
-    return {
-      type: "overdue",
-      label: `Overdue (${diffDays}d ago)`,
-      isOverdue: true,
-      isToday: false
-    };
-  } else {
-    const d = new Date(followUpDateStr);
-    const dateFormatted = !isNaN(d.getTime())
-      ? d.toLocaleDateString([], { day: "2-digit", month: "short" })
-      : followUpDateStr;
-    return {
-      type: "upcoming",
-      label: `${dateFormatted}${timeStr}`,
-      isOverdue: false,
-      isToday: false
-    };
-  }
+  return getFollowUpStatus(dateVal, timeVal, isClosed);
 };
 
 export default function CrmLeadsPage() {
@@ -209,19 +174,28 @@ export default function CrmLeadsPage() {
       const compList = Array.isArray(companiesData) ? companiesData : [];
       const contList = Array.isArray(contactsData) ? contactsData : [];
 
+      const cleanPhone = (val) => String(val || "").replace(/\D/g, "").slice(-10);
       const companyMap = new Map(compList.map((c) => [c.id, c]));
       const contactMap = new Map(contList.map((ct) => [ct.id, ct]));
-      const contactPhoneMap = new Map(contList.map((ct) => [ct.phone, ct]));
+      const contactPhoneMap = new Map();
+      contList.forEach((ct) => {
+        const cp = cleanPhone(ct.phone);
+        if (cp) contactPhoneMap.set(cp, ct);
+      });
 
       let rawArr = Array.isArray(leadsData) ? leadsData : [];
       let arr = rawArr.map((lead) => {
         const comp = lead.companyId ? companyMap.get(lead.companyId) : null;
+        const leadPhoneClean = cleanPhone(lead.contactPhone || lead.phone);
         const cont =
           (lead.contactId ? contactMap.get(lead.contactId) : null) ||
-          (lead.contactPhone ? contactPhoneMap.get(lead.contactPhone) : null);
+          (leadPhoneClean ? contactPhoneMap.get(leadPhoneClean) : null);
 
         return {
           ...lead,
+          contactName: lead.contactName || cont?.name || cont?.contactName || lead.title || "",
+          contactPhone: lead.contactPhone || lead.phone || cont?.phone || "",
+          companyName: lead.companyName || comp?.name || comp?.companyName || "",
           contactEmail: cont?.email || lead.contactEmail || lead.email || "",
           designation: cont?.designation || lead.designation || "",
           industry: comp?.industry || lead.industry || "",
@@ -1672,65 +1646,80 @@ export default function CrmLeadsPage() {
                       </td>
 
                       {/* Next Follow-Up */}
-                      <td style={{ padding: "12px 14px" }}>
-                        {isOverdue ? (
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "3px 8px",
-                              borderRadius: "6px",
-                              backgroundColor: "#FEF2F2",
-                              color: "#DC2626",
-                              border: "1px solid #FECACA",
-                              fontSize: "11.5px",
-                              fontWeight: 600
-                            }}
-                            title={`Overdue follow-up scheduled for ${lead.nextFollowUpDate}`}
-                          >
-                            <AlertTriangle size={12} />
-                            <span>{followUp.label}</span>
-                          </span>
-                        ) : isToday ? (
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "3px 8px",
-                              borderRadius: "6px",
-                              backgroundColor: "#FFFBEB",
-                              color: "#D97706",
-                              border: "1px solid #FDE68A",
-                              fontSize: "11.5px",
-                              fontWeight: 600
-                            }}
-                            title="Follow-up due today"
-                          >
-                            <Clock size={12} />
-                            <span>{followUp.label}</span>
-                          </span>
-                        ) : followUp.type === "upcoming" ? (
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "3px 8px",
-                              borderRadius: "6px",
-                              backgroundColor: "#F8FAFC",
-                              color: "#475569",
-                              border: "1px solid #E2E8F0",
-                              fontSize: "11.5px",
-                              fontWeight: 500
-                            }}
-                          >
-                            <Calendar size={12} color="#64748B" />
-                            <span>{followUp.label}</span>
-                          </span>
+                      <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
+                        {followUp.hasSchedule ? (
+                          <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                            {/* Urgency Badge */}
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                padding: "2px 6px",
+                                borderRadius: "6px",
+                                width: "fit-content",
+                                backgroundColor: isOverdue ? "#FEF2F2" : isToday ? "#FFFBEB" : "#F1F5F9",
+                                color: isOverdue ? "#DC2626" : isToday ? "#D97706" : "#475569",
+                                border: `1px solid ${isOverdue ? "#FECACA" : isToday ? "#FDE68A" : "#E2E8F0"}`,
+                                fontSize: "10.5px",
+                                fontWeight: 700
+                              }}
+                            >
+                              {isOverdue ? <AlertTriangle size={11} /> : isToday ? <Clock size={11} /> : <Calendar size={11} />}
+                              <span>{followUp.label}</span>
+                            </span>
+
+                            {/* Date */}
+                            <div
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                fontSize: "11.5px",
+                                fontWeight: 600,
+                                color: isOverdue ? "#DC2626" : "#0F172A"
+                              }}
+                              title={`Next Follow-up Date: ${followUp.displayDate || followUp.dateText}`}
+                            >
+                              <Calendar size={11} color={isOverdue ? "#DC2626" : "#2563EB"} />
+                              <span>{followUp.displayDate || followUp.dateText}</span>
+                            </div>
+
+                            {/* Time */}
+                            <div
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                fontSize: "11px",
+                                fontWeight: 500,
+                                color: followUp.timeText !== "Not Scheduled" ? (isOverdue ? "#B91C1C" : "#64748B") : "#94A3B8"
+                              }}
+                              title={`Next Follow-up Time: ${followUp.timeText}`}
+                            >
+                              <Clock size={11} color={followUp.timeText !== "Not Scheduled" ? (isOverdue ? "#EF4444" : "#64748B") : "#94A3B8"} />
+                              <span>{followUp.timeText}</span>
+                            </div>
+                          </div>
                         ) : (
-                          <span style={{ color: "#94A3B8", fontSize: "12px" }}>—</span>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "3px 8px",
+                              borderRadius: "6px",
+                              backgroundColor: "#F1F5F9",
+                              color: "#64748B",
+                              border: "1px solid #E2E8F0",
+                              fontSize: "11px",
+                              fontWeight: 600
+                            }}
+                            title="Follow-up not scheduled"
+                          >
+                            <Clock size={11} color="#94A3B8" />
+                            <span>Not Scheduled</span>
+                          </span>
                         )}
                       </td>
 

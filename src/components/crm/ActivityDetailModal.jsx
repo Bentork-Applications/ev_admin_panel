@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   X,
   Calendar,
@@ -12,9 +13,18 @@ import {
   Building,
   RefreshCw,
   History,
-  Tag
+  Tag,
+  ChevronRight,
+  ExternalLink,
+  Users,
+  Sparkles,
+  Hourglass
 } from "lucide-react";
 import { crmService } from "../../services/crmService";
+import {
+  formatFollowUpDate,
+  formatFollowUpTime
+} from "../../utils/sequentialScheduleUtils";
 
 export const ActivityDetailModal = ({
   activity,
@@ -25,6 +35,7 @@ export const ActivityDetailModal = ({
   onRefresh
 }) => {
   void onRefresh;
+  const navigate = useNavigate();
   const [historyList, setHistoryList] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
@@ -194,6 +205,126 @@ export const ActivityDetailModal = ({
 
         {/* Scrollable Content */}
         <div style={{ overflowY: "auto", padding: "20px 24px", flex: 1 }}>
+          {/* Dedicated Sequential Follow-up Details Card */}
+          {activity.isSequentialFollowUp && (
+            <div
+              style={{
+                backgroundColor: "#F0F9FF",
+                border: "1.5px solid #BAE6FD",
+                borderRadius: "12px",
+                padding: "16px",
+                marginBottom: "20px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "12px"
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Sparkles size={18} color="#0284C7" />
+                  <h4 style={{ margin: 0, fontSize: "15px", fontWeight: 700, color: "#0F172A" }}>
+                    5-Round Sequential Follow-up – Round {activity.roundNumber}
+                  </h4>
+                </div>
+
+                <span
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    padding: "3px 10px",
+                    borderRadius: "12px",
+                    backgroundColor:
+                      activity.activityStatus === "Completed"
+                        ? "#DCFCE7"
+                        : activity.activityStatus === "Overdue"
+                        ? "#FEE2E2"
+                        : activity.activityStatus === "Due Today"
+                        ? "#FEF3C7"
+                        : activity.activityStatus === "Waiting"
+                        ? "#FFFBEB"
+                        : "#EFF6FF",
+                    color:
+                      activity.activityStatus === "Completed"
+                        ? "#15803D"
+                        : activity.activityStatus === "Overdue"
+                        ? "#B91C1C"
+                        : activity.activityStatus === "Due Today"
+                        ? "#B45309"
+                        : activity.activityStatus === "Waiting"
+                        ? "#92400E"
+                        : "#1D4ED8",
+                    border: `1px solid ${
+                      activity.activityStatus === "Completed"
+                        ? "#BBF7D0"
+                        : activity.activityStatus === "Overdue"
+                        ? "#FECACA"
+                        : activity.activityStatus === "Due Today"
+                        ? "#FDE68A"
+                        : activity.activityStatus === "Waiting"
+                        ? "#FCD34D"
+                        : "#BFDBFE"
+                    }`
+                  }}
+                >
+                  {activity.activityStatus}
+                </span>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "10px", fontSize: "12.5px" }}>
+                <div style={{ backgroundColor: "#FFFFFF", padding: "10px 12px", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
+                  <span style={{ color: "#64748B", display: "block", fontSize: "11px", fontWeight: 600 }}>CAMPAIGN NAME</span>
+                  <strong style={{ color: "#0F172A", marginTop: "2px", display: "block" }}>{activity.campaignName}</strong>
+                </div>
+
+                <div style={{ backgroundColor: "#FFFFFF", padding: "10px 12px", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
+                  <span style={{ color: "#64748B", display: "block", fontSize: "11px", fontWeight: 600 }}>SELECTED LEADS</span>
+                  <strong style={{ color: "#2563EB", marginTop: "2px", display: "block" }}>{activity.selectedLeadsCount} Leads</strong>
+                </div>
+
+                <div style={{ backgroundColor: "#FFFFFF", padding: "10px 12px", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
+                  <span style={{ color: "#64748B", display: "block", fontSize: "11px", fontWeight: 600 }}>SCHEDULED DATE & TIME</span>
+                  <strong style={{ color: "#0F172A", marginTop: "2px", display: "block" }}>
+                    {activity.scheduledDate} at {activity.scheduledTime}
+                  </strong>
+                </div>
+
+                <div style={{ backgroundColor: "#FFFFFF", padding: "10px 12px", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
+                  <span style={{ color: "#64748B", display: "block", fontSize: "11px", fontWeight: 600 }}>PREVIOUS ROUND STATUS</span>
+                  <strong style={{ color: activity.previousRoundCompleted ? "#15803D" : "#B45309", marginTop: "2px", display: "block" }}>
+                    {activity.roundNumber > 1 ? `Round ${activity.roundNumber - 1}` : "Initial"} ({activity.previousRoundStatus})
+                  </strong>
+                </div>
+              </div>
+
+              {/* Action: Open in Sequential Workspace */}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate(`/dashboard/crm/campaigns?tab=sequential&campaignId=${activity.campaignId}&round=${activity.roundNumber}`);
+                }}
+                style={{
+                  padding: "9px 16px",
+                  borderRadius: "8px",
+                  backgroundColor: "#0284C7",
+                  color: "#FFFFFF",
+                  border: "none",
+                  fontSize: "12.5px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  boxShadow: "0 2px 4px rgba(2, 132, 199, 0.2)"
+                }}
+              >
+                <span>Open Round {activity.roundNumber} in Sequential Follow-up Workspace</span>
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
+
           {/* Key Overview Cards */}
           <div
             style={{
@@ -300,16 +431,18 @@ export const ActivityDetailModal = ({
               }}
             >
               <div style={{ fontSize: "11px", color: "#64748B", fontWeight: 600, textTransform: "uppercase" }}>
-                Follow-up Schedule
+                Next Follow-up Schedule
               </div>
               <div style={{ fontSize: "12px", fontWeight: 600, color: "#1E293B", marginTop: "4px" }}>
                 {activity.followUpDate ? (
-                  <span>
-                    📅 {activity.followUpDate}{" "}
-                    {activity.followUpTime ? `@ ${String(activity.followUpTime).substring(0, 5)}` : ""}
-                  </span>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                    <span>📅 Date: {formatFollowUpDate(activity.followUpDate)}</span>
+                    <span style={{ color: activity.followUpTime ? "#475569" : "#94A3B8" }}>
+                      ⏰ Time: {formatFollowUpTime(activity.followUpTime)}
+                    </span>
+                  </div>
                 ) : (
-                  <span style={{ color: "#94A3B8" }}>None Scheduled</span>
+                  <span style={{ color: "#94A3B8" }}>Not Scheduled</span>
                 )}
               </div>
             </div>
@@ -508,7 +641,32 @@ export const ActivityDetailModal = ({
             Close
           </button>
 
-          {!isCompleted && (
+          {activity.isSequentialFollowUp ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                navigate(`/dashboard/crm/campaigns?tab=sequential&campaignId=${activity.campaignId}&round=${activity.roundNumber}`);
+              }}
+              style={{
+                padding: "8px 18px",
+                borderRadius: "8px",
+                border: "none",
+                backgroundColor: "#2563EB",
+                color: "#ffffff",
+                fontSize: "13px",
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                boxShadow: "0 2px 4px rgba(37, 99, 235, 0.2)"
+              }}
+            >
+              <span>Go to Round {activity.roundNumber} Workspace</span>
+              <ChevronRight size={14} />
+            </button>
+          ) : !isCompleted && (
             <div style={{ display: "flex", gap: "10px" }}>
               <button
                 type="button"

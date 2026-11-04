@@ -3,6 +3,7 @@ import { Plus, Phone, Calendar, Mail, Clock, FileText, User, Paperclip } from "l
 import { ActivityTypeBadge } from "./CrmBadge";
 import { LogActivityModal } from "./LogActivityModal";
 import { parseMessageAndAttachments, formatFileSize } from "../../utils/crmAttachmentUtils";
+import { formatFollowUpDate, formatFollowUpTime } from "../../utils/sequentialScheduleUtils";
 
 export const ActivityTimeline = ({
   activities = [],
@@ -282,7 +283,7 @@ export const ActivityTimeline = ({
                 {item.followUpDate && (
                   <div style={{ display: "flex", alignItems: "center", gap: "4px", color: "#D97706", fontWeight: 500 }}>
                     <Clock size={12} />
-                    <span>Follow-up: {item.followUpDate}</span>
+                    <span>Follow-up: {formatFollowUpDate(item.followUpDate)}{item.followUpTime ? ` @ ${formatFollowUpTime(item.followUpTime)}` : ""}</span>
                   </div>
                 )}
               </div>

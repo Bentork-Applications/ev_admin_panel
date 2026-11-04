@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Clock,
   Calendar,
@@ -22,10 +23,18 @@ import {
   Percent,
   Target,
   BarChart2,
-  ChevronDown
+  ChevronDown,
+  ExternalLink,
+  Hourglass,
+  Sparkles
 } from "lucide-react";
 import { crmService } from "../../../services/crmService";
 import { staffService } from "../../../services/staffService";
+import {
+  computeSequentialActivityStatus,
+  formatFollowUpDate,
+  formatFollowUpTime
+} from "../../../utils/sequentialScheduleUtils";
 import { Toast } from "../../../components/common/Toast";
 import { LogActivityModal } from "../../../components/crm/LogActivityModal";
 import { RescheduleModal } from "../../../components/crm/RescheduleModal";
@@ -44,6 +53,8 @@ const TABS = [
 ];
 
 export default function CrmActivitiesPage() {
+  const navigate = useNavigate();
+
   // Navigation & Toggle States
   const [activeTab, setActiveTab] = useState("today");
   const [myOnly, setMyOnly] = useState(false);
@@ -64,9 +75,9 @@ export default function CrmActivitiesPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [adminIdFilter, setAdminIdFilter] = useState("");
   const [staffList, setStaffList] = useState([]);
-  const [dateRangePreset, setDateRangePreset] = useState("oct_2026");
-  const [startDate, setStartDate] = useState("2026-10-01");
-  const [endDate, setEndDate] = useState("2026-10-31");
+  const [dateRangePreset, setDateRangePreset] = useState("all");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
   // Sorting
   const [sortField, setSortField] = useState("followUpTime");
@@ -89,21 +100,152 @@ export default function CrmActivitiesPage() {
     setToast({ message, type });
   }, []);
 
-  // Fetch KPI Summary metrics
+  // Helper to extract scheduled rounds from active sequential campaigns
+  const extractSequentialActivities = useCallback((campaignsList = []) => {
+    const seqActivities = [];
+    campaignsList.forEach((c) => {
+      let seqMeta = null;
+      if (c.description) {
+        try {
+          const parsed = typeof c.description === "string" ? JSON.parse(c.description) : c.description;
+          if (parsed && (parsed.isSequential || parsed.rounds)) {
+            seqMeta = parsed;
+          }
+        } catch {
+          // non-JSON
+        }
+      }
+
+      const isSequential =
+        c.type === "SEQUENTIAL_FOLLOWUP" ||
+        c.type === "WHATSAPP_OUTREACH" ||
+        c.objective === "SEQUENTIAL_FOLLOWUP_5_ROUNDS" ||
+        Boolean(seqMeta);
+
+      if (!isSequential) return;
+
+      const rounds = seqMeta?.rounds || {};
+      const totalImported = seqMeta?.totalImportedLeads || Number(c.recipients) || 0;
+
+      for (let r = 1; r <= 5; r++) {
+        const rData = rounds[r];
+        const hasPlanned = Boolean(rData?.plannedDate);
+        const isCompleted = (rData?.status || "").toUpperCase() === "COMPLETED";
+        const isScheduled = (rData?.status || "").toUpperCase() === "SCHEDULED";
+        const isWaiting = (rData?.status || "").toUpperCase() === "WAITING";
+
+        // Include if round has a planned schedule, is completed, or is explicitly scheduled/waiting
+        if (!hasPlanned && !isCompleted && !isScheduled && !isWaiting) continue;
+
+        const prevRoundStatus = r === 1 ? "N/A (Initial Round)" : (rounds[r - 1]?.status || "PENDING");
+        const previousRoundCompleted = r === 1 || (rounds[r - 1]?.status === "COMPLETED");
+
+        const activityStatus = computeSequentialActivityStatus(
+          {
+            status: rData?.status,
+            plannedDate: rData?.plannedDate || null,
+            plannedTime: rData?.plannedTime || null
+          },
+          previousRoundCompleted
+        );
+
+        const leadsCount = rData?.selectedLeadIds?.length || rData?.eligibleLeadIds?.length || (r === 1 ? totalImported : 0);
+
+        seqActivities.push({
+          id: `seq-camp-${c.id}-r${r}`,
+          isSequentialFollowUp: true,
+          campaignId: c.id,
+          campaignName: c.name,
+          roundNumber: r,
+          scheduledDate: rData?.plannedDate || null,
+          scheduledTime: rData?.plannedTime ? rData.plannedTime.slice(0, 5) : null,
+          followUpDate: rData?.plannedDate || null,
+          followUpTime: rData?.plannedTime ? rData.plannedTime.slice(0, 5) : null,
+          selectedLeadsCount: leadsCount,
+          previousRoundNumber: r > 1 ? r - 1 : null,
+          previousRoundStatus: prevRoundStatus,
+          previousRoundCompleted,
+          activityStatus, // "Scheduled" | "Waiting" | "Due Today" | "Completed" | "Overdue"
+          sendMode: rData?.sendMode || "MANUAL",
+          activityType: "follow_up",
+          subject: `[Sequential Follow-up] ${c.name} - Round ${r}`,
+          notes: `[Round ${r} Follow-up] Campaign: "${c.name}" | Selected: ${leadsCount} leads | Mode: ${rData?.sendMode || "MANUAL"} | Prev Round: ${prevRoundStatus}`,
+          contactName: `${c.name}`,
+          contactPhone: "",
+          leadTitle: `Sequential Campaign: ${c.name}`,
+          leadNumber: `Round ${r}`,
+          performedByAdminName: "Sequential Follow-up Engine",
+          priority: r >= 4 ? "high" : "medium",
+          status: activityStatus === "Completed" ? "completed" : "pending",
+          isOverdue: activityStatus === "Overdue",
+          isDueToday: activityStatus === "Due Today",
+          isWaiting: activityStatus === "Waiting",
+          isScheduled: activityStatus === "Scheduled"
+        });
+      }
+    });
+    return seqActivities;
+  }, []);
+
+  // Fetch KPI Summary metrics including sequential rounds
   const fetchSummaryStats = useCallback(async () => {
     try {
-      const res = await crmService.getActivitySummary(myOnly);
-      setStats(res);
+      const [res, campaignsRes, waCampaignsRes] = await Promise.all([
+        crmService.getActivitySummary(myOnly).catch(() => null),
+        crmService.getAllCampaigns().catch(() => []),
+        crmService.getWhatsAppCampaigns().catch(() => [])
+      ]);
+
+      const rawCampaigns = Array.isArray(campaignsRes) ? campaignsRes : campaignsRes?.data || [];
+      const rawWa = Array.isArray(waCampaignsRes) ? waCampaignsRes : waCampaignsRes?.data || [];
+      const campMap = new Map();
+      rawCampaigns.forEach((c) => c && c.id && campMap.set(String(c.id), { ...c }));
+      rawWa.forEach((w) => w && w.id && campMap.set(String(w.id), { ...(campMap.get(String(w.id)) || {}), ...w }));
+      const allMergedCampaigns = Array.from(campMap.values());
+
+      const seqActs = extractSequentialActivities(allMergedCampaigns);
+
+      const seqDueToday = seqActs.filter((a) => a.activityStatus === "Due Today").length;
+      const seqOverdue = seqActs.filter((a) => a.activityStatus === "Overdue").length;
+      const seqUpcoming = seqActs.filter((a) => a.activityStatus === "Scheduled" || a.activityStatus === "Waiting").length;
+      const seqCompleted = seqActs.filter((a) => a.activityStatus === "Completed").length;
+
+      setStats({
+        todayFollowUps: (res?.todayFollowUps || 0) + seqDueToday,
+        overdueFollowUps: (res?.overdueFollowUps || 0) + seqOverdue,
+        upcomingFollowUps: (res?.upcomingFollowUps || 0) + seqUpcoming,
+        completedFollowUps: (res?.completedFollowUps || 0) + seqCompleted,
+        totalActivities: (res?.totalActivities || 0) + seqActs.length,
+        todayCalls: res?.todayCalls || 0,
+        todayMeetings: res?.todayMeetings || 0,
+        completionRate: res?.completionRate || 0
+      });
     } catch (err) {
       console.error("Failed to load activity summary stats:", err);
     }
-  }, [myOnly]);
+  }, [myOnly, extractSequentialActivities]);
 
-  // Fetch Paginated Activities according to activeTab and filters
+  // Fetch Paginated Activities according to activeTab and filters with sequential integration
   const fetchActivities = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
+      const campaignsPromise = Promise.all([
+        crmService.getAllCampaigns().catch(() => []),
+        crmService.getWhatsAppCampaigns().catch(() => [])
+      ]).then(([cRes, wRes]) => {
+        const rawC = Array.isArray(cRes) ? cRes : cRes?.data || [];
+        const rawW = Array.isArray(wRes) ? wRes : wRes?.data || [];
+        const map = new Map();
+        rawC.forEach((c) => c && c.id && map.set(String(c.id), { ...c }));
+        rawW.forEach((w) => w && w.id && map.set(String(w.id), { ...(map.get(String(w.id)) || {}), ...w }));
+        return Array.from(map.values());
+      });
+
+      let rawList = [];
+      let totalPagesCount = 0;
+      let totalElementsCount = 0;
+
       if (activeTab === "all" || activeTab === "cancelled" || activeTab === "rescheduled") {
         const filters = {
           page,
@@ -119,13 +261,50 @@ export default function CrmActivitiesPage() {
           sortBy: "activityDate",
           sortDir: "desc"
         };
-        const res = await crmService.getAllActivities(filters);
-        setActivities(Array.isArray(res?.content) ? res.content : []);
-        setTotalPages(res?.totalPages || 0);
-        setTotalElements(res?.totalElements || 0);
+        const [res, campaignsRes] = await Promise.all([
+          crmService.getAllActivities(filters),
+          campaignsPromise
+        ]);
+        rawList = Array.isArray(res?.content) ? res.content : [];
+        totalPagesCount = res?.totalPages || 0;
+        totalElementsCount = res?.totalElements || 0;
+
+        const rawCampaigns = Array.isArray(campaignsRes) ? campaignsRes : campaignsRes?.data || [];
+        const allSeqActs = extractSequentialActivities(rawCampaigns);
+
+        let matchingSeq = [];
+        if (activeTab === "all") {
+          matchingSeq = allSeqActs;
+        }
+
+        if (appliedSearch.trim()) {
+          const q = appliedSearch.toLowerCase().trim();
+          matchingSeq = matchingSeq.filter(
+            (s) =>
+              s.campaignName?.toLowerCase().includes(q) ||
+              s.subject?.toLowerCase().includes(q) ||
+              s.notes?.toLowerCase().includes(q)
+          );
+        }
+
+        if (activityTypeFilter) {
+          matchingSeq = matchingSeq.filter((s) => s.activityType === activityTypeFilter);
+        }
+
+        // Deduplicate: replace backend logged activity matching sequential round
+        const seqMap = new Map(matchingSeq.map((s) => [s.subject, s]));
+        const filteredRaw = rawList.filter((item) => !seqMap.has(item.subject));
+        const merged = [...matchingSeq, ...filteredRaw];
+
+        setActivities(merged);
+        setTotalPages(totalPagesCount || (merged.length > 0 ? 1 : 0));
+        setTotalElements(totalElementsCount + matchingSeq.length);
       } else {
         // Query /crm/activities/follow-ups partitioned by bucket: "today", "overdue", "upcoming", "completed"
-        const res = await crmService.getFollowUps(activeTab, page, pageSize, myOnly, adminIdFilter || null);
+        const [res, campaignsRes] = await Promise.all([
+          crmService.getFollowUps(activeTab, page, pageSize, myOnly, adminIdFilter || null),
+          campaignsPromise
+        ]);
         let list = Array.isArray(res?.content) ? res.content : [];
 
         // Apply client-side search/type filter if user filtered inside a specific follow-up bucket
@@ -147,9 +326,43 @@ export default function CrmActivitiesPage() {
           });
         }
 
-        setActivities(list);
-        setTotalPages(res?.totalPages || (list.length > 0 ? 1 : 0));
-        setTotalElements(res?.totalElements || list.length);
+        const rawCampaigns = Array.isArray(campaignsRes) ? campaignsRes : campaignsRes?.data || [];
+        const allSeqActs = extractSequentialActivities(rawCampaigns);
+
+        // Filter sequential activities according to activeTab bucket
+        let matchingSeq = [];
+        if (activeTab === "today") {
+          matchingSeq = allSeqActs.filter((s) => s.activityStatus === "Due Today");
+        } else if (activeTab === "overdue") {
+          matchingSeq = allSeqActs.filter((s) => s.activityStatus === "Overdue");
+        } else if (activeTab === "upcoming") {
+          matchingSeq = allSeqActs.filter((s) => s.activityStatus === "Scheduled" || s.activityStatus === "Waiting");
+        } else if (activeTab === "completed") {
+          matchingSeq = allSeqActs.filter((s) => s.activityStatus === "Completed");
+        }
+
+        if (appliedSearch.trim()) {
+          const q = appliedSearch.toLowerCase().trim();
+          matchingSeq = matchingSeq.filter(
+            (s) =>
+              s.campaignName?.toLowerCase().includes(q) ||
+              s.subject?.toLowerCase().includes(q) ||
+              s.notes?.toLowerCase().includes(q)
+          );
+        }
+
+        if (activityTypeFilter) {
+          matchingSeq = matchingSeq.filter((s) => s.activityType === activityTypeFilter);
+        }
+
+        // Deduplicate backend list and sequential activities
+        const seqMap = new Map(matchingSeq.map((s) => [s.subject, s]));
+        const filteredList = list.filter((item) => !seqMap.has(item.subject));
+        const merged = [...matchingSeq, ...filteredList];
+
+        setActivities(merged);
+        setTotalPages(res?.totalPages || (merged.length > 0 ? 1 : 0));
+        setTotalElements((res?.totalElements || list.length) + matchingSeq.length);
       }
     } catch (err) {
       console.error("Failed to load activities:", err);
@@ -157,7 +370,20 @@ export default function CrmActivitiesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, page, pageSize, myOnly, adminIdFilter, appliedSearch, activityTypeFilter, callOutcomeFilter, statusFilter, startDate, endDate]);
+  }, [
+    activeTab,
+    page,
+    pageSize,
+    myOnly,
+    adminIdFilter,
+    appliedSearch,
+    activityTypeFilter,
+    callOutcomeFilter,
+    statusFilter,
+    startDate,
+    endDate,
+    extractSequentialActivities
+  ]);
 
   // Load staff list for assignee filter
   useEffect(() => {
@@ -778,10 +1004,7 @@ export default function CrmActivitiesPage() {
             onChange={(e) => {
               const val = e.target.value;
               setDateRangePreset(val);
-              if (val === "oct_2026") {
-                setStartDate("2026-10-01");
-                setEndDate("2026-10-31");
-              } else if (val === "this_week") {
+              if (val === "this_week") {
                 const now = new Date();
                 const first = now.getDate() - now.getDay();
                 setStartDate(new Date(now.setDate(first)).toISOString().split("T")[0]);
@@ -807,10 +1030,9 @@ export default function CrmActivitiesPage() {
               cursor: "pointer"
             }}
           >
-            <option value="oct_2026">📅 01 Oct 2026 - 31 Oct 2026</option>
-            <option value="this_week">📅 This Week</option>
-            <option value="this_month">📅 This Month</option>
             <option value="all">📅 All Dates</option>
+            <option value="this_month">📅 This Month</option>
+            <option value="this_week">📅 This Week</option>
           </select>
         </div>
 
@@ -929,7 +1151,7 @@ export default function CrmActivitiesPage() {
         </button>
 
         {/* Reset button if any filter active */}
-        {(appliedSearch || activityTypeFilter || callOutcomeFilter || statusFilter || adminIdFilter || dateRangePreset !== "oct_2026") && (
+        {(appliedSearch || activityTypeFilter || callOutcomeFilter || statusFilter || adminIdFilter || dateRangePreset !== "all") && (
           <button
             onClick={handleResetFilters}
             style={{
@@ -971,11 +1193,11 @@ export default function CrmActivitiesPage() {
                 }}
               >
                 <th
-                  onClick={() => handleSort("followUpTime")}
-                  style={{ padding: "12px 16px", fontWeight: 600, width: "140px", cursor: "pointer", userSelect: "none" }}
+                  onClick={() => handleSort("followUpDate")}
+                  style={{ padding: "12px 16px", fontWeight: 600, width: "180px", cursor: "pointer", userSelect: "none" }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                    <span>FOLLOW-UP TIME</span>
+                    <span>NEXT FOLLOW-UP</span>
                     <ArrowUpDown size={12} color="#94A3B8" />
                   </div>
                 </th>
@@ -1163,72 +1385,147 @@ export default function CrmActivitiesPage() {
                       }}
                       title="Click to view activity history and full details"
                     >
-                      {/* Follow-up Time & Date */}
+                      {/* Next Follow-Up Date & Time */}
                       <td style={{ padding: "14px 16px", whiteSpace: "nowrap" }}>
-                        {item.followUpTime ? (
-                          <span
-                            style={{
-                              display: "inline-block",
-                              padding: "2px 8px",
-                              backgroundColor: isOverdue ? "#FEE2E2" : "#EFF6FF",
-                              color: isOverdue ? "#B91C1C" : "#1D4ED8",
-                              fontWeight: 700,
-                              borderRadius: "6px",
-                              fontSize: "12px"
-                            }}
-                          >
-                            {String(item.followUpTime).substring(0, 5)}
-                          </span>
-                        ) : (
-                          <span style={{ color: "#94A3B8", fontSize: "12px" }}>--:--</span>
-                        )}
-                        <div style={{ fontSize: "11px", color: isOverdue ? "#EF4444" : "#64748B", marginTop: "3px", fontWeight: isOverdue ? 600 : 400 }}>
-                          {item.followUpDate || "No target date"}
-                        </div>
+                        {(() => {
+                          const rawDate = item.followUpDate || item.scheduledDate || item.nextFollowUpDate;
+                          const rawTime = item.followUpTime || item.scheduledTime || item.nextFollowUpTime;
+                          const hasDate = Boolean(rawDate && String(rawDate).trim() !== "" && String(rawDate) !== "null");
+                          const hasTime = Boolean(rawTime && String(rawTime).trim() !== "" && String(rawTime) !== "null");
+
+                          if (!hasDate && !hasTime) {
+                            return (
+                              <span
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  padding: "3px 8px",
+                                  borderRadius: "6px",
+                                  backgroundColor: "#F1F5F9",
+                                  color: "#64748B",
+                                  border: "1px solid #E2E8F0",
+                                  fontSize: "11px",
+                                  fontWeight: 600
+                                }}
+                                title="Next follow-up date and time are not scheduled"
+                              >
+                                <Clock size={11} color="#94A3B8" />
+                                <span>Not Scheduled</span>
+                              </span>
+                            );
+                          }
+
+                          const formattedDate = hasDate ? formatFollowUpDate(rawDate) : "Not Scheduled";
+                          const formattedTime = hasTime ? formatFollowUpTime(rawTime) : "Not Scheduled";
+
+                          return (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                              <div
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  fontSize: "12px",
+                                  fontWeight: 700,
+                                  color: isOverdue ? "#DC2626" : "#0F172A"
+                                }}
+                                title={`Next Follow-up Date: ${formattedDate}`}
+                              >
+                                <Calendar size={12} color={isOverdue ? "#DC2626" : "#2563EB"} />
+                                <span>{formattedDate}</span>
+                              </div>
+                              <div
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  fontSize: "11.5px",
+                                  fontWeight: 600,
+                                  color: hasTime ? (isOverdue ? "#B91C1C" : "#475569") : "#94A3B8"
+                                }}
+                                title={`Next Follow-up Time: ${formattedTime}`}
+                              >
+                                <Clock size={11} color={hasTime ? (isOverdue ? "#EF4444" : "#64748B") : "#94A3B8"} />
+                                <span>{formattedTime}</span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Type Badge */}
                       <td style={{ padding: "14px 14px", whiteSpace: "nowrap" }}>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "3px 8px",
-                            borderRadius: "6px",
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            backgroundColor: typeBg,
-                            color: typeColor
-                          }}
-                        >
-                          {typeLabel}
-                        </span>
+                        {item.isSequentialFollowUp ? (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "3px 8px",
+                              borderRadius: "6px",
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              backgroundColor: "#EEF2FF",
+                              color: "#4338CA",
+                              border: "1px solid #C7D2FE"
+                            }}
+                          >
+                            ⚡ Round {item.roundNumber} Follow-up
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "3px 8px",
+                              borderRadius: "6px",
+                              fontSize: "11px",
+                              fontWeight: 600,
+                              backgroundColor: typeBg,
+                              color: typeColor
+                            }}
+                          >
+                            {typeLabel}
+                          </span>
+                        )}
                       </td>
 
                       {/* Contact / Lead */}
                       <td style={{ padding: "14px 16px" }}>
-                        <div style={{ fontWeight: 600, color: "#0F172A" }}>
-                          {item.contactName || "No Contact"}
-                        </div>
-                        {item.contactPhone && (
-                          <a
-                            href={`tel:${item.contactPhone}`}
-                            style={{
-                              fontSize: "11px",
-                              color: "#2563EB",
-                              textDecoration: "none",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "3px",
-                              marginTop: "2px"
-                            }}
-                          >
-                            📞 {item.contactPhone}
-                          </a>
-                        )}
-                        {item.leadTitle && (
-                          <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>
-                            Lead: <strong>{item.leadTitle}</strong> {item.leadNumber ? `(${item.leadNumber})` : ""}
+                        {item.isSequentialFollowUp ? (
+                          <div>
+                            <div style={{ fontWeight: 700, color: "#0F172A" }}>
+                              {item.campaignName}
+                            </div>
+                            <div style={{ fontSize: "11px", color: "#2563EB", fontWeight: 600, marginTop: "2px" }}>
+                              👥 {item.selectedLeadsCount} Leads Enrolled
+                            </div>
                           </div>
+                        ) : (
+                          <>
+                            <div style={{ fontWeight: 600, color: "#0F172A" }}>
+                              {item.contactName || "No Contact"}
+                            </div>
+                            {item.contactPhone && (
+                              <a
+                                href={`tel:${item.contactPhone}`}
+                                style={{
+                                  fontSize: "11px",
+                                  color: "#2563EB",
+                                  textDecoration: "none",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "3px",
+                                  marginTop: "2px"
+                                }}
+                              >
+                                📞 {item.contactPhone}
+                              </a>
+                            )}
+                            {item.leadTitle && (
+                              <div style={{ fontSize: "11px", color: "#64748B", marginTop: "2px" }}>
+                                Lead: <strong>{item.leadTitle}</strong> {item.leadNumber ? `(${item.leadNumber})` : ""}
+                              </div>
+                            )}
+                          </>
                         )}
                       </td>
 
@@ -1237,45 +1534,126 @@ export default function CrmActivitiesPage() {
                         <div style={{ fontWeight: 600, color: "#1E293B", marginBottom: "3px" }}>
                           {item.subject}
                         </div>
-                        {item.callOutcome && (
-                          <span
-                            style={{
-                              display: "inline-block",
-                              fontSize: "10px",
-                              fontWeight: 600,
-                              padding: "1px 6px",
-                              backgroundColor: "#F1F5F9",
-                              color: "#475569",
-                              borderRadius: "4px",
-                              textTransform: "capitalize",
-                              marginRight: "6px",
-                              marginBottom: "2px"
-                            }}
-                          >
-                            Outcome: {item.callOutcome.replace(/_/g, " ")}
-                          </span>
-                        )}
-                        {item.notes && (
-                          <div
-                            style={{
-                              fontSize: "12px",
-                              color: "#64748B",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              display: "-webkit-box",
-                              WebkitLineClamp: 2,
-                              WebkitBoxOrient: "vertical"
-                            }}
-                            title={item.notes}
-                          >
-                            {item.notes}
+                        {item.isSequentialFollowUp ? (
+                          <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", marginTop: "2px" }}>
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                fontWeight: 700,
+                                padding: "1px 6px",
+                                borderRadius: "4px",
+                                backgroundColor: item.previousRoundCompleted ? "#DCFCE7" : "#FEF3C7",
+                                color: item.previousRoundCompleted ? "#166534" : "#92400E"
+                              }}
+                            >
+                              Prev: {item.roundNumber > 1 ? `Round ${item.roundNumber - 1}` : "Initial"} ({item.previousRoundStatus})
+                            </span>
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                fontWeight: 600,
+                                padding: "1px 6px",
+                                borderRadius: "4px",
+                                backgroundColor: "#F1F5F9",
+                                color: "#475569"
+                              }}
+                            >
+                              Mode: {item.sendMode}
+                            </span>
                           </div>
+                        ) : (
+                          <>
+                            {item.callOutcome && (
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  fontSize: "10px",
+                                  fontWeight: 600,
+                                  padding: "1px 6px",
+                                  backgroundColor: "#F1F5F9",
+                                  color: "#475569",
+                                  borderRadius: "4px",
+                                  textTransform: "capitalize",
+                                  marginRight: "6px",
+                                  marginBottom: "2px"
+                                }}
+                              >
+                                Outcome: {item.callOutcome.replace(/_/g, " ")}
+                              </span>
+                            )}
+                            {item.notes && (
+                              <div
+                                style={{
+                                  fontSize: "12px",
+                                  color: "#64748B",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  display: "-webkit-box",
+                                  WebkitLineClamp: 2,
+                                  WebkitBoxOrient: "vertical"
+                                }}
+                                title={item.notes}
+                              >
+                                {item.notes}
+                              </div>
+                            )}
+                          </>
                         )}
                       </td>
 
                       {/* Status */}
                       <td style={{ padding: "14px 14px", whiteSpace: "nowrap" }}>
-                        {isCompleted ? (
+                        {item.isSequentialFollowUp ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              padding: "3px 9px",
+                              borderRadius: "12px",
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              backgroundColor:
+                                item.activityStatus === "Completed"
+                                  ? "#DCFCE7"
+                                  : item.activityStatus === "Overdue"
+                                  ? "#FEE2E2"
+                                  : item.activityStatus === "Due Today"
+                                  ? "#FEF3C7"
+                                  : item.activityStatus === "Waiting"
+                                  ? "#FFFBEB"
+                                  : "#EFF6FF",
+                              color:
+                                item.activityStatus === "Completed"
+                                  ? "#15803D"
+                                  : item.activityStatus === "Overdue"
+                                  ? "#B91C1C"
+                                  : item.activityStatus === "Due Today"
+                                  ? "#B45309"
+                                  : item.activityStatus === "Waiting"
+                                  ? "#92400E"
+                                  : "#1D4ED8",
+                              border: `1px solid ${
+                                item.activityStatus === "Completed"
+                                  ? "#BBF7D0"
+                                  : item.activityStatus === "Overdue"
+                                  ? "#FECACA"
+                                  : item.activityStatus === "Due Today"
+                                  ? "#FDE68A"
+                                  : item.activityStatus === "Waiting"
+                                  ? "#FCD34D"
+                                  : "#BFDBFE"
+                              }`
+                            }}
+                          >
+                            {item.activityStatus === "Waiting" && "⏳ "}
+                            {item.activityStatus === "Due Today" && "📅 "}
+                            {item.activityStatus === "Scheduled" && "⏰ "}
+                            {item.activityStatus === "Overdue" && "⚠️ "}
+                            {item.activityStatus === "Completed" && "✓ "}
+                            <span>{item.activityStatus}</span>
+                          </span>
+                        ) : isCompleted ? (
                           <span
                             style={{
                               display: "inline-block",
@@ -1367,7 +1745,7 @@ export default function CrmActivitiesPage() {
 
                       {/* Overdue Age */}
                       <td style={{ padding: "14px 14px", fontSize: "12px", whiteSpace: "nowrap", color: overdueAgeStr !== "—" ? "#EF4444" : "#94A3B8", fontWeight: overdueAgeStr !== "—" ? 600 : 400 }}>
-                        {overdueAgeStr}
+                        {item.isSequentialFollowUp ? (item.activityStatus === "Overdue" ? "Due Now" : item.activityStatus) : overdueAgeStr}
                       </td>
 
                       {/* Quick Actions */}
@@ -1375,7 +1753,32 @@ export default function CrmActivitiesPage() {
                         style={{ padding: "14px 16px", textAlign: "right", whiteSpace: "nowrap" }}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {!isCompleted ? (
+                        {item.isSequentialFollowUp ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigate(`/dashboard/crm/campaigns?tab=sequential&campaignId=${item.campaignId}&round=${item.roundNumber}`);
+                            }}
+                            title={`Open Round ${item.roundNumber} in Sequential Follow-up module`}
+                            style={{
+                              padding: "6px 12px",
+                              borderRadius: "6px",
+                              backgroundColor: "#2563EB",
+                              color: "#ffffff",
+                              border: "none",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                              boxShadow: "0 1px 3px rgba(37, 99, 235, 0.2)"
+                            }}
+                          >
+                            <span>Open Round {item.roundNumber}</span>
+                            <ChevronRight size={13} />
+                          </button>
+                        ) : !isCompleted ? (
                           <div style={{ display: "inline-flex", gap: "6px", alignItems: "center" }}>
                             {/* Reschedule */}
                             <button
