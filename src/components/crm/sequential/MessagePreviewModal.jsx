@@ -27,11 +27,11 @@ export const MessagePreviewModal = ({
   // Substitute variables
   const replaceVariables = (text) => {
     if (!text) return "";
-    const name = sampleLead?.contactName || sampleLead?.name || "Rajesh Verma";
-    const company = sampleLead?.companyName || sampleLead?.company || "Apex EV Logistics";
-    const city = sampleLead?.city || "Pune";
-    const state = sampleLead?.state || "Maharashtra";
-    const phone = sampleLead?.contactPhone || sampleLead?.phone || "+91 98765 43210";
+    const name = sampleLead?.contactName || sampleLead?.name || "[Contact Name]";
+    const company = sampleLead?.companyName || sampleLead?.company || "[Company Name]";
+    const city = sampleLead?.city || "[City]";
+    const state = sampleLead?.state || "[State]";
+    const phone = sampleLead?.contactPhone || sampleLead?.phone || "[Phone]";
 
     return text
       .replace(/\{\{contactName\}\}/gi, name)
@@ -120,7 +120,7 @@ export const MessagePreviewModal = ({
               </h3>
               <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748B" }}>
                 Rendered with sample lead data (
-                {sampleLead?.contactName || "Rajesh Verma"} · {sampleLead?.companyName || "Apex EV Logistics"}
+                {sampleLead?.contactName || "Sample Lead"} · {sampleLead?.companyName || "Company"}
                 )
               </p>
             </div>

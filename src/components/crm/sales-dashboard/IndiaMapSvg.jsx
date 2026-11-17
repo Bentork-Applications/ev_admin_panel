@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import React, { useState, useMemo } from "react";
 import { INDIA_MAP_WIDTH, INDIA_MAP_HEIGHT, INDIA_STATES_DATA } from "./indiaStatesGeoData";
 

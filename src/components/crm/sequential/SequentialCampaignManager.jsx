@@ -292,7 +292,7 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
       } catch (waErr) {
         console.warn("Notice: updateWhatsAppCampaign notice, trying status reset and retry:", waErr);
         // Reset status to SCHEDULED in case it was in another state
-        await crmService.updateCampaignStatus(updatedCampaign.id, "SCHEDULED").catch(() => {});
+        await crmService.updateCampaignStatus(updatedCampaign.id, "SCHEDULED").catch(() => { });
         try {
           await crmService.updateWhatsAppCampaign(updatedCampaign.id, updateData);
         } catch (retryErr) {
@@ -300,13 +300,13 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
           await crmService.updateCampaign(updatedCampaign.id, {
             ...updateData,
             status: backendStatus
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
 
       // 2. Also ensure status is synchronized
       if (backendStatus) {
-        await crmService.updateCampaignStatus(updatedCampaign.id, backendStatus).catch(() => {});
+        await crmService.updateCampaignStatus(updatedCampaign.id, backendStatus).catch(() => { });
       }
 
       // 3. Keep local campaigns list synchronized so switching dropdown retains latest rounds
@@ -333,10 +333,10 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
             matched.push({
               id,
               contactName: `Lead #${id}`,
-              contactPhone: "9876543210",
-              companyName: "Commercial EV Account",
-              city: "Pune",
-              state: "Maharashtra",
+              contactPhone: "—",
+              companyName: "—",
+              city: "—",
+              state: "—",
               status: "NEW"
             });
           }
@@ -657,21 +657,21 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
         },
         ...(nextRoundNum <= 5
           ? {
-              [nextRoundNum]: {
-                ...(nextRoundCurrent || {
-                  roundNumber: nextRoundNum,
-                  title: `Round ${nextRoundNum}`,
-                  composer: { subject: "", body: "", channel: "WHATSAPP", attachments: [] },
-                  sentCount: 0,
-                  deliveredCount: 0,
-                  failedCount: 0,
-                  history: []
-                }),
-                status: nextRoundCurrent?.plannedDate ? "SCHEDULED" : "Not Scheduled",
-                eligibleLeadIds: roundSelected.length > 0 ? roundSelected : roundEligible,
-                selectedLeadIds: nextRoundCurrent?.selectedLeadIds?.length > 0 ? nextRoundCurrent.selectedLeadIds : (roundSelected.length > 0 ? roundSelected : roundEligible)
-              }
+            [nextRoundNum]: {
+              ...(nextRoundCurrent || {
+                roundNumber: nextRoundNum,
+                title: `Round ${nextRoundNum}`,
+                composer: { subject: "", body: "", channel: "WHATSAPP", attachments: [] },
+                sentCount: 0,
+                deliveredCount: 0,
+                failedCount: 0,
+                history: []
+              }),
+              status: nextRoundCurrent?.plannedDate ? "SCHEDULED" : "Not Scheduled",
+              eligibleLeadIds: roundSelected.length > 0 ? roundSelected : roundEligible,
+              selectedLeadIds: nextRoundCurrent?.selectedLeadIds?.length > 0 ? nextRoundCurrent.selectedLeadIds : (roundSelected.length > 0 ? roundSelected : roundEligible)
             }
+          }
           : {})
       };
 
@@ -905,22 +905,22 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
       const updatedNextRound =
         nextRoundNumber <= 5
           ? {
-              ...(nextRoundCurrent || {
-                roundNumber: nextRoundNumber,
-                title: `Round ${nextRoundNumber}`,
-                composer: { subject: "", body: "", channel: "WHATSAPP", attachments: [] },
-                sentCount: 0,
-                deliveredCount: 0,
-                failedCount: 0,
-                history: []
-              }),
-              status: updatedNextRoundStatus,
-              plannedDate: updatedPlannedDate,
-              plannedTime: updatedPlannedTime,
-              sendMode: updatedSendMode,
-              eligibleLeadIds: selectedLeadIds,
-              selectedLeadIds: (nextRoundCurrent?.selectedLeadIds?.length > 0) ? nextRoundCurrent.selectedLeadIds : selectedLeadIds
-            }
+            ...(nextRoundCurrent || {
+              roundNumber: nextRoundNumber,
+              title: `Round ${nextRoundNumber}`,
+              composer: { subject: "", body: "", channel: "WHATSAPP", attachments: [] },
+              sentCount: 0,
+              deliveredCount: 0,
+              failedCount: 0,
+              history: []
+            }),
+            status: updatedNextRoundStatus,
+            plannedDate: updatedPlannedDate,
+            plannedTime: updatedPlannedTime,
+            sendMode: updatedSendMode,
+            eligibleLeadIds: selectedLeadIds,
+            selectedLeadIds: (nextRoundCurrent?.selectedLeadIds?.length > 0) ? nextRoundCurrent.selectedLeadIds : selectedLeadIds
+          }
           : null;
 
       // If next round was advance scheduled, log activity that it is now unlocked
@@ -934,7 +934,7 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
           followUpDate: updatedNextRound.plannedDate,
           followUpTime: updatedNextRound.plannedTime ? updatedNextRound.plannedTime.slice(0, 5) : "10:00",
           activityDate: nowIso.slice(0, 19)
-        }).catch(() => {});
+        }).catch(() => { });
       }
 
       const updatedRounds = {
@@ -1027,7 +1027,7 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
           activityType: composer.channel === "EMAIL" ? "email" : "whatsapp_outbound",
           subject: `[Retry] ${composer.subject}`,
           notes: `[Round ${activeRound} Retry] ${serializedNotes}`
-        }).catch(() => {});
+        }).catch(() => { });
         retriedSuccess++;
       }
 
@@ -1210,8 +1210,8 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
                   activeCampaign.status === "COMPLETED" || completedRoundsCount === 5
                     ? "COMPLETED"
                     : completedRoundsCount > 0
-                    ? "IN_PROGRESS"
-                    : activeCampaign.status || "SCHEDULED";
+                      ? "IN_PROGRESS"
+                      : activeCampaign.status || "SCHEDULED";
                 const isComp = displayCampaignStatus === "COMPLETED";
                 const isInProg = displayCampaignStatus === "IN_PROGRESS";
 
@@ -1298,10 +1298,10 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
                   <strong>
                     {activeCampaign.fileImportDate
                       ? new Date(activeCampaign.fileImportDate).toLocaleDateString([], {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric"
-                        })
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric"
+                      })
                       : "Today"}
                   </strong>
                 </span>

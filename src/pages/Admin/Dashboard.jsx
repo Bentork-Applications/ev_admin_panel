@@ -1449,8 +1449,8 @@ export default function Dashboard({ onLogout, baseUrl: propBaseUrl }) {
                 <>
                   <Route path="orders" element={<Orders baseUrl={baseUrl} userRole={userRole} />} />
                   <Route path="sales-dashboard" element={<SalesDashboard />} />
-                  <Route path="sales-admin" element={<SalesAdmin baseUrl={baseUrl} />} />
-                  <Route path="sales" element={<SalesAdmin baseUrl={baseUrl} />} />
+                  <Route path="sales-admin" element={<Navigate to="/dashboard/crm/dashboard" replace />} />
+                  <Route path="sales" element={<Navigate to="/dashboard/crm/dashboard" replace />} />
                   <Route path="crm" element={<Navigate to="/dashboard/crm/dashboard" replace />} />
                   <Route path="crm/dashboard" element={<CrmDashboardPage />} />
                   <Route path="crm/new-call" element={<CrmNewCallPage />} />

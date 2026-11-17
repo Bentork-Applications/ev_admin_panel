@@ -19,6 +19,7 @@ import { orderService } from "../../../services/orderService";
 import { staffService } from "../../../services/staffService";
 import { productService } from "../../../services/productService";
 import { Toast } from "../../common/Toast";
+import { extractRoleFromToken } from "../../../utils/jwtUtils";
 
 import SalesKpiCard from "./SalesKpiCard";
 import LeadRevenueTrendCard from "./LeadRevenueTrendCard";
@@ -75,6 +76,24 @@ export default function SalesDashboardView() {
     setToast({ message, type });
   }, []);
 
+  // Role check: Sales Accounts Performance & Analytics access is strictly restricted to Administration users
+  const isSuperAdmin = useMemo(() => {
+    const token = localStorage.getItem("token");
+    let role = localStorage.getItem("userRole") || "";
+    if (token) {
+      const roleFromToken = extractRoleFromToken(token);
+      if (roleFromToken) role = roleFromToken;
+    }
+    const normalized = (role || "").toUpperCase();
+    return (
+      (normalized === "ADMIN" ||
+        normalized === "ADMINISTRATOR" ||
+        normalized === "SUPER_ADMIN" ||
+        normalized === "ROLE_ADMIN") &&
+      !normalized.includes("SALES")
+    );
+  }, []);
+
   // Fetch all live backend data in parallel
   const fetchAllData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -82,8 +101,6 @@ export default function SalesDashboardView() {
     setError(null);
 
     try {
-      const userRole = (localStorage.getItem("userRole") || "").toUpperCase();
-      const isSuperAdmin = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
 
       const [kpiRes, leadsRes, overdueRes, oppsRes, ordersRes, staffRes, prodsRes] =
         await Promise.all([
@@ -134,7 +151,7 @@ export default function SalesDashboardView() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [showToast]);
+  }, [isSuperAdmin, showToast]);
 
   useEffect(() => {
     fetchAllData();
@@ -1533,7 +1550,7 @@ export default function SalesDashboardView() {
           iconColor="#EA580C"
           sparklineColor="#F97316"
           loading={loading}
-          onClick={() => navigate("/dashboard/sales-admin")}
+          onClick={isSuperAdmin ? () => navigate("/dashboard/sales-admin") : undefined}
         />
       </div>
 

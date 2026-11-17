@@ -23,7 +23,8 @@ import {
   ArrowUpRight,
   SlidersHorizontal,
   ChevronDown,
-  ExternalLink
+  ExternalLink,
+  ShieldAlert
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -45,6 +46,7 @@ import { crmService } from "../../../../services/crmService";
 import { Toast } from "../../../../components/common/Toast";
 import { LeadStatusBadge, LEAD_STATUS_CONFIG } from "../../../../components/crm/CrmBadge";
 import { LeadDetailDrawer } from "../../../../components/crm/LeadDetailDrawer";
+import { extractRoleFromToken } from "../../../../utils/jwtUtils";
 
 // Color tokens for modern dashboard design
 const COLORS = {
@@ -191,8 +193,24 @@ export default function SalesPerformanceOverview() {
     setToast({ message, type });
   }, []);
 
+  // Check role authorization - strictly restricted to Administration users
+  const token = localStorage.getItem("token");
+  let userRole = localStorage.getItem("userRole") || "";
+  if (token) {
+    const roleFromToken = extractRoleFromToken(token);
+    if (roleFromToken) userRole = roleFromToken;
+  }
+  const normalizedRole = (userRole || "").toUpperCase();
+  const isAuthorizedAdmin =
+    (normalizedRole === "ADMIN" ||
+      normalizedRole === "ADMINISTRATOR" ||
+      normalizedRole === "SUPER_ADMIN" ||
+      normalizedRole === "ROLE_ADMIN") &&
+    !normalizedRole.includes("SALES");
+
   // Fetch live backend data
   const loadData = useCallback(async (isRefresh = false) => {
+    if (!isAuthorizedAdmin) return;
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
@@ -230,11 +248,13 @@ export default function SalesPerformanceOverview() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [showToast]);
+  }, [isAuthorizedAdmin, showToast]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (isAuthorizedAdmin) {
+      loadData();
+    }
+  }, [isAuthorizedAdmin, loadData]);
 
   // Extract available years from leads data
   const availableYears = useMemo(() => {
@@ -617,6 +637,46 @@ export default function SalesPerformanceOverview() {
       return true;
     });
   }, [inspectAccount, inspectStatusFilter, inspectSearch]);
+
+  if (!isAuthorizedAdmin) {
+    return (
+      <div
+        style={{
+          padding: "60px 20px",
+          textAlign: "center",
+          maxWidth: "500px",
+          margin: "40px auto",
+          backgroundColor: "#FFFFFF",
+          borderRadius: "16px",
+          border: "1px solid #E2E8F0",
+          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.05)"
+        }}
+      >
+        <div
+          style={{
+            width: "56px",
+            height: "56px",
+            borderRadius: "50%",
+            backgroundColor: "#FEF2F2",
+            color: "#EF4444",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            margin: "0 auto 16px auto"
+          }}
+        >
+          <ShieldAlert size={28} />
+        </div>
+        <h2 style={{ fontSize: "20px", fontWeight: 700, color: "#0F172A", margin: "0 0 8px 0" }}>
+          Access Restricted
+        </h2>
+        <p style={{ fontSize: "14px", color: "#64748B", margin: 0, lineHeight: 1.5 }}>
+          You do not have administrative permission to view the Sales Accounts Performance & Analytics page.
+          This section is restricted to Administration users only.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: "0 0 32px 0", maxWidth: "1600px", margin: "0 auto", fontFamily: "'Lexend', sans-serif" }}>

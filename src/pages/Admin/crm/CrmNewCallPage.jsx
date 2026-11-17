@@ -1633,6 +1633,15 @@ export default function CrmNewCallPage() {
                       <option key={ind} value={ind}>{ind}</option>
                     ))}
                   </select>
+                  {formData.industry === "Other" && (
+                    <input
+                      type="text"
+                      placeholder="Specify Industry"
+                      value={customIndustry}
+                      onChange={(e) => setCustomIndustry(e.target.value)}
+                      style={{ width: "100%", marginTop: "6px", padding: "8px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box", outline: "none" }}
+                    />
+                  )}
                 </div>
 
                 {/* State * (Dropdown) */}
@@ -1662,15 +1671,26 @@ export default function CrmNewCallPage() {
                     City
                   </label>
                   {POPULAR_CITIES[formData.state] ? (
-                    <select
-                      value={formData.city}
-                      onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                      style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff", boxSizing: "border-box", outline: "none" }}
-                    >
-                      {POPULAR_CITIES[formData.state].map((ct) => (
-                        <option key={ct} value={ct}>{ct}</option>
-                      ))}
-                    </select>
+                    <>
+                      <select
+                        value={formData.city}
+                        onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                        style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff", boxSizing: "border-box", outline: "none" }}
+                      >
+                        {POPULAR_CITIES[formData.state].map((ct) => (
+                          <option key={ct} value={ct}>{ct}</option>
+                        ))}
+                      </select>
+                      {formData.city === "Other" && (
+                        <input
+                          type="text"
+                          placeholder="Specify City"
+                          value={customCity}
+                          onChange={(e) => setCustomCity(e.target.value)}
+                          style={{ width: "100%", marginTop: "6px", padding: "8px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box", outline: "none" }}
+                        />
+                      )}
+                    </>
                   ) : (
                     <input
                       type="text"
@@ -1699,6 +1719,15 @@ export default function CrmNewCallPage() {
                       <option key={src} value={src}>{src}</option>
                     ))}
                   </select>
+                  {formData.leadSource === "Other" && (
+                    <input
+                      type="text"
+                      placeholder="Specify Lead Source"
+                      value={customLeadSource}
+                      onChange={(e) => setCustomLeadSource(e.target.value)}
+                      style={{ width: "100%", marginTop: "6px", padding: "8px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box", outline: "none" }}
+                    />
+                  )}
                 </div>
 
                 {/* Campaign / Event Name (if any) */}

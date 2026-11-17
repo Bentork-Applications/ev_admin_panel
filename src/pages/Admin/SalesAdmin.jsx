@@ -1,14 +1,16 @@
 import React, { useState } from "react";
-import { BarChart3, Users, ShieldAlert } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { BarChart3, Users, ShieldAlert, ArrowLeft } from "lucide-react";
 import RoleStaffManagement from "./components/RoleStaffManagement";
 import SalesPerformanceOverview from "./components/sales/SalesPerformanceOverview";
 import { extractRoleFromToken } from "../../utils/jwtUtils";
 
 export default function SalesAdmin({ baseUrl: propBaseUrl }) {
   const baseUrl = propBaseUrl || import.meta.env.VITE_API_URL;
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("overview"); // "overview" | "accounts"
 
-  // Check role authorization
+  // Check role authorization - Only Administration users (ADMIN / ADMINISTRATOR) are allowed
   const token = localStorage.getItem("token");
   let userRole = localStorage.getItem("userRole") || "";
   if (token) {
@@ -17,11 +19,11 @@ export default function SalesAdmin({ baseUrl: propBaseUrl }) {
   }
   const normalizedRole = (userRole || "").toUpperCase();
   const isAuthorizedAdmin =
-    normalizedRole.includes("ADMIN") ||
-    normalizedRole === "ADMIN" ||
-    normalizedRole === "SUPER_ADMIN" ||
-    normalizedRole === "ADMINISTRATOR" ||
-    normalizedRole === "SALES_ADMIN";
+    (normalizedRole === "ADMIN" ||
+      normalizedRole === "ADMINISTRATOR" ||
+      normalizedRole === "SUPER_ADMIN" ||
+      normalizedRole === "ROLE_ADMIN") &&
+    !normalizedRole.includes("SALES");
 
   if (!isAuthorizedAdmin) {
     return (
@@ -55,10 +57,31 @@ export default function SalesAdmin({ baseUrl: propBaseUrl }) {
         <h2 style={{ fontSize: "20px", fontWeight: 700, color: "#0F172A", margin: "0 0 8px 0" }}>
           Access Restricted
         </h2>
-        <p style={{ fontSize: "14px", color: "#64748B", margin: 0, lineHeight: 1.5 }}>
-          You do not have administrative permission to view the Sales Accounts Performance Overview.
-          Please contact a System Administrator if you believe this is an error.
+        <p style={{ fontSize: "14px", color: "#64748B", margin: "0 0 20px 0", lineHeight: 1.5 }}>
+          You do not have administrative permission to view the Sales Accounts Performance & Analytics page.
+          This section is restricted to Administration users only.
         </p>
+        <button
+          onClick={() => navigate("/dashboard/crm/dashboard")}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            padding: "10px 20px",
+            backgroundColor: "#2563EB",
+            color: "#FFFFFF",
+            border: "none",
+            borderRadius: "8px",
+            fontSize: "14px",
+            fontWeight: 600,
+            cursor: "pointer",
+            boxShadow: "0 2px 4px rgba(37, 99, 235, 0.2)",
+            transition: "background-color 0.15s ease"
+          }}
+        >
+          <ArrowLeft size={16} />
+          Back to CRM Dashboard
+        </button>
       </div>
     );
   }

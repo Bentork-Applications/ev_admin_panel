@@ -113,22 +113,22 @@ export const SequentialMessageComposer = ({
       return eligibleLeads[previewLeadIndex] || eligibleLeads[0];
     }
     return {
-      contactName: "Rajesh Verma",
-      companyName: "Apex EV Logistics",
-      city: "Pune",
-      state: "Maharashtra",
-      contactPhone: "9876543210"
+      contactName: "[Lead Name]",
+      companyName: "[Company Name]",
+      city: "[City]",
+      state: "[State]",
+      contactPhone: "[Phone]"
     };
   }, [eligibleLeads, previewLeadIndex]);
 
   // Dynamic variable replacement helper for live preview
   const renderLiveText = (text) => {
     if (!text) return "";
-    const name = sampleLead.contactName || sampleLead.name || "Rajesh Verma";
-    const comp = sampleLead.companyName || sampleLead.company || "Apex EV Logistics";
-    const city = sampleLead.city || "Pune";
-    const state = sampleLead.state || "Maharashtra";
-    const phone = sampleLead.contactPhone || sampleLead.phone || "9876543210";
+    const name = sampleLead.contactName || sampleLead.name || "[Lead Name]";
+    const comp = sampleLead.companyName || sampleLead.company || "[Company Name]";
+    const city = sampleLead.city || "[City]";
+    const state = sampleLead.state || "[State]";
+    const phone = sampleLead.contactPhone || sampleLead.phone || "[Phone]";
 
     return text
       .replace(/\{\{contactName\}\}/gi, name)

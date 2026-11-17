@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
@@ -33,7 +33,7 @@ const ALL_GROUPS = [
     title: "SALES",
     icon: staffIcon,
     items: [
-      { name: "Sales Overview & Performance", icon: dashboardIcon, path: "/dashboard/sales-admin", roles: ["ADMIN", "SALES_ADMIN", "SALES"] },
+      { name: "Sales Overview & Performance", icon: dashboardIcon, path: "/dashboard/sales-admin", roles: ["ADMIN"] },
       { name: "CRM Dashboard", icon: dashboardIcon, path: "/dashboard/crm/dashboard", roles: ["ADMIN", "SALES_ADMIN", "SALES"] },
       { name: "New Call / Add Lead", icon: staffIcon, path: "/dashboard/crm/new-call", roles: ["ADMIN", "SALES_ADMIN", "SALES"] },
       { name: "Leads", icon: staffIcon, path: "/dashboard/crm/leads", roles: ["ADMIN", "SALES_ADMIN", "SALES"] },
