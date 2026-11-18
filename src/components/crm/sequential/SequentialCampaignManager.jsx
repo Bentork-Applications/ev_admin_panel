@@ -276,38 +276,21 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
       // Backend status: DRAFT or SCHEDULED (COMPLETED when fully finished)
       const backendStatus = updatedCampaign.status === "COMPLETED" ? "COMPLETED" : "SCHEDULED";
 
-      // Payload for PUT /crm/whatsapp-campaigns/{id} (Spring Boot UpdateWhatsAppCampaignDTO)
+      // Payload for standard PUT /api/crm/campaigns/{id} (UpdateCampaignDTO)
       const updateData = {
         name: updatedCampaign.name,
+        type: updatedCampaign.type || "WHATSAPP_OUTREACH",
+        channel: "WHATSAPP",
         objective: "SEQUENTIAL_FOLLOWUP_5_ROUNDS",
         description: descriptionJson,
         sendMode: updatedCampaign.sendMode || "MANUAL",
         timezone: "Asia/Kolkata",
-        ownerAdminId: updatedCampaign.ownerAdminId ? Number(updatedCampaign.ownerAdminId) : undefined
+        ownerAdminId: updatedCampaign.ownerAdminId ? Number(updatedCampaign.ownerAdminId) : undefined,
+        status: backendStatus
       };
 
-      // 1. Try updateWhatsAppCampaign (which updates Campaign.description in database)
-      try {
-        await crmService.updateWhatsAppCampaign(updatedCampaign.id, updateData);
-      } catch (waErr) {
-        console.warn("Notice: updateWhatsAppCampaign notice, trying status reset and retry:", waErr);
-        // Reset status to SCHEDULED in case it was in another state
-        await crmService.updateCampaignStatus(updatedCampaign.id, "SCHEDULED").catch(() => { });
-        try {
-          await crmService.updateWhatsAppCampaign(updatedCampaign.id, updateData);
-        } catch (retryErr) {
-          console.warn("Notice: updateWhatsAppCampaign retry notice, calling updateCampaign:", retryErr);
-          await crmService.updateCampaign(updatedCampaign.id, {
-            ...updateData,
-            status: backendStatus
-          }).catch(() => { });
-        }
-      }
-
-      // 2. Also ensure status is synchronized
-      if (backendStatus) {
-        await crmService.updateCampaignStatus(updatedCampaign.id, backendStatus).catch(() => { });
-      }
+      // Direct call to standard PUT /api/crm/campaigns/{id}
+      await crmService.updateCampaign(updatedCampaign.id, updateData);
 
       // 3. Keep local campaigns list synchronized so switching dropdown retains latest rounds
       setCampaigns((prevList) =>

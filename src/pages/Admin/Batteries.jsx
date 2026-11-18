@@ -1035,7 +1035,7 @@ export default function BatteriesPage({ baseUrl: propBaseUrl }) {
     { value: "12", label: "December" }
   ], []);
 
-  const warrantyYearOptions = React.useMemo(() => {
+  const _warrantyYearOptions = React.useMemo(() => {
     const options = [];
     for (let i = 1; i <= maxWarrantyDuration; i++) {
       options.push({ value: i.toString(), label: `Year ${i}` });

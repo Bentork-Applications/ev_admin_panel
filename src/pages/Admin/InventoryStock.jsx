@@ -19,7 +19,7 @@ import {
   X
 } from "lucide-react";
 
-export default function InventoryStock({ userRole: propUserRole }) {
+export default function InventoryStock() {
   const navigate = useNavigate();
   const [stocks, setStocks] = useState([]);
   const [loading, setLoading] = useState(true);

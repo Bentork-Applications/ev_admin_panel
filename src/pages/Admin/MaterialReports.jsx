@@ -45,7 +45,7 @@ export default function MaterialReports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [toast, setToast] = useState(null);
-  const [selectedRecord, setSelectedRecord] = useState(null);
+  const [_selectedRecord, _setSelectedRecord] = useState(null);
 
   // Filter States
   const [searchQuery, setSearchQuery] = useState("");

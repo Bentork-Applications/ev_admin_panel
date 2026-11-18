@@ -80,7 +80,7 @@ export default function MaterialOut() {
   }, [selectedProductId, stocks]);
 
   // Selected product object
-  const selectedProductObj = useMemo(() => {
+  const _selectedProductObj = useMemo(() => {
     if (!selectedProductId) return null;
     return products.find((p) => String(p.id) === String(selectedProductId)) || null;
   }, [selectedProductId, products]);

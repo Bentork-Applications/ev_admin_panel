@@ -225,7 +225,7 @@ export default function ScmDashboard() {
     }).length;
   }, [purchaseOrders]);
 
-  const poReceivedCount = useMemo(() => {
+  const _poReceivedCount = useMemo(() => {
     return purchaseOrders.filter((p) => {
       const s = String(p.status || p.poStatus || "").toUpperCase();
       return ["RECEIVED", "COMPLETED", "DELIVERED", "FULFILLED"].includes(s);
@@ -251,7 +251,7 @@ export default function ScmDashboard() {
     }, 0);
   }, [materialIns]);
 
-  const totalMaterialInValue = useMemo(() => {
+  const _totalMaterialInValue = useMemo(() => {
     return materialIns.reduce((sum, m) => {
       const amt = parseFloat(m.totalAmount || m.amount || m.invoiceAmount || 0);
       return sum + (isNaN(amt) ? 0 : amt);
@@ -313,7 +313,7 @@ export default function ScmDashboard() {
   ];
 
   // Chart 2: SCM Fulfillment Distribution
-  const fulfillmentData = [
+  const _fulfillmentData = [
     { name: "Awaiting SCM", value: awaitingScmCount, color: "#F59E0B" },
     { name: "SCM Complete", value: scmCompleteCount, color: "#0F766E" },
     { name: "Dispatched", value: dispatchedCount, color: "#3B82F6" },

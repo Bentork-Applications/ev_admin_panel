@@ -164,8 +164,16 @@ export const crmService = {
 
   // ==================== ORDERS & PAYMENTS ====================
   recordOrderPayment: async (orderId, payload) => {
-    // payload: { amount, paymentMethod, referenceNumber, notes }
-    return await apiClient.post(`/crm/orders/${orderId}/payments`, payload);
+    // Backend endpoint: PUT /api/orders/sales/{id}/record-payment with RecordPaymentDTO { amount }
+    const amountVal = typeof payload === "number" ? payload : payload?.amount;
+    try {
+      return await apiClient.put(`/orders/sales/${orderId}/record-payment`, { amount: amountVal });
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        return await apiClient.post(`/crm/orders/${orderId}/payments`, payload);
+      }
+      throw err;
+    }
   },
 
   // ==================== ACTIVITIES ====================
@@ -442,38 +450,30 @@ export const crmService = {
     return await apiClient.post(`/crm/campaigns/${id}/recipients`, recipientsData);
   },
 
+  /**
+   * Update an existing campaign.
+   * Endpoint: PUT /api/crm/campaigns/{id}
+   * @param {number|string} id - Campaign ID
+   * @param {Object} campaignData - Partial<UpdateCampaignDTO>
+   * @param {string} [campaignData.name] - Display name
+   * @param {string} [campaignData.type] - "OFFER" | "POST" | "NEWSLETTER" | "WHATSAPP_OUTREACH"
+   * @param {string} [campaignData.channel] - "EMAIL" | "WHATSAPP" | "BOTH"
+   * @param {string} [campaignData.subject] - Subject / Headline
+   * @param {string} [campaignData.messageBody] - Message template
+   * @param {string} [campaignData.description] - Internal notes / JSON metadata
+   * @param {string} [campaignData.objective] - Business objective
+   * @param {string} [campaignData.scheduledDate] - YYYY-MM-DD
+   * @param {string} [campaignData.startDate] - YYYY-MM-DD
+   * @param {string} [campaignData.endDate] - YYYY-MM-DD
+   * @param {string} [campaignData.timezone] - Default "Asia/Kolkata"
+   * @param {string} [campaignData.sendMode] - "MANUAL" | "AUTOMATIC" | "HYBRID"
+   * @param {number} [campaignData.targetAudienceSegmentId] - Segment ID
+   * @param {number} [campaignData.ownerAdminId] - Owner Admin ID
+   * @param {string} [campaignData.status] - "DRAFT" | "SCHEDULED" | "ACTIVE" | "PAUSED"
+   * @returns {Promise<Object>} Updated CampaignResponse
+   */
   updateCampaign: async (id, campaignData) => {
-    // 1. Try standard PUT /crm/campaigns/{id} first
-    try {
-      return await apiClient.put(`/crm/campaigns/${id}`, campaignData);
-    } catch (err) {
-      // 2. If standard campaign PUT is not supported (404/405), try dedicated WhatsApp campaign update endpoint
-      try {
-        const waPayload = {
-          name: campaignData.name,
-          objective: campaignData.objective || "SEQUENTIAL_FOLLOWUP_5_ROUNDS",
-          description: campaignData.description,
-          sendMode: campaignData.sendMode || "MANUAL",
-          timezone: campaignData.timezone || "Asia/Kolkata",
-          ownerAdminId: campaignData.ownerAdminId ? Number(campaignData.ownerAdminId) : undefined
-        };
-        const waRes = await apiClient.put(`/crm/whatsapp-campaigns/${id}`, waPayload);
-        if (campaignData?.status) {
-          await apiClient.put(`/crm/campaigns/${id}/status`, { status: campaignData.status }).catch(() => {});
-        }
-        return waRes;
-      } catch (waErr) {
-        // Fallback: If both PUT endpoints fail, update status if present
-        if (campaignData?.status) {
-          try {
-            await apiClient.put(`/crm/campaigns/${id}/status`, { status: campaignData.status });
-          } catch {
-            // ignore status fallback error
-          }
-        }
-        throw waErr || err;
-      }
-    }
+    return await apiClient.put(`/crm/campaigns/${id}`, campaignData);
   },
 
   // ==================== SEQUENTIAL / WHATSAPP CAMPAIGNS ====================

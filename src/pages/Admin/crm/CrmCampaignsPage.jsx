@@ -19,7 +19,8 @@ import {
   Users,
   Layers,
   ArrowRight,
-  Sparkles
+  Sparkles,
+  Edit3
 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { Toast } from "../../../components/common/Toast";
@@ -64,6 +65,22 @@ export default function CrmCampaignsPage() {
     scheduledDate: "",
     content: ""
   });
+
+  // Edit Campaign State
+  const [editingCampaign, setEditingCampaign] = useState(null);
+  const [editCampaignData, setEditCampaignData] = useState({
+    name: "",
+    type: "OFFER",
+    channel: "BOTH",
+    subject: "",
+    messageBody: "",
+    description: "",
+    objective: "",
+    scheduledDate: "",
+    segmentId: "",
+    status: "DRAFT"
+  });
+  const [editSubmitting, setEditSubmitting] = useState(false);
 
   const showToast = useCallback((message, type = "success") => {
     setToast({ message, type });
@@ -183,6 +200,80 @@ export default function CrmCampaignsPage() {
     } catch (err) {
       console.error("Failed to create campaign:", err);
       showToast(err.message || "Failed to create campaign", "error");
+    }
+  };
+
+  const handleOpenEdit = (campaign) => {
+    setEditingCampaign(campaign);
+    setEditCampaignData({
+      name: campaign.name || campaign.title || "",
+      type: campaign.type || "OFFER",
+      channel: campaign.channel || "BOTH",
+      subject: campaign.subject || "",
+      messageBody: campaign.messageBody || campaign.content || "",
+      description: campaign.description || "",
+      objective: campaign.objective || "",
+      scheduledDate: campaign.scheduledDate ? String(campaign.scheduledDate).substring(0, 10) : "",
+      segmentId: campaign.targetAudienceSegmentId || campaign.segmentId || "",
+      status: campaign.status || "DRAFT"
+    });
+  };
+
+  const handleInsertEditTag = (tag) => {
+    setEditCampaignData((prev) => ({
+      ...prev,
+      messageBody: prev.messageBody ? `${prev.messageBody} ${tag}` : tag
+    }));
+  };
+
+  const handleUpdate = async (e) => {
+    e.preventDefault();
+    if (!editCampaignData.name.trim()) {
+      showToast("Please enter campaign name", "error");
+      return;
+    }
+
+    setEditSubmitting(true);
+    try {
+      const payload = {
+        name: editCampaignData.name.trim(),
+        type: editCampaignData.type,
+        channel: editCampaignData.channel,
+        subject: editCampaignData.subject,
+        messageBody: editCampaignData.messageBody,
+        description: editCampaignData.description || editCampaignData.subject || editCampaignData.messageBody,
+        objective: editCampaignData.objective,
+        scheduledDate: editCampaignData.scheduledDate || null,
+        targetAudienceSegmentId: editCampaignData.segmentId ? Number(editCampaignData.segmentId) : null,
+        status: editCampaignData.status
+      };
+
+      const updated = await crmService.updateCampaign(editingCampaign.id, payload);
+      showToast("Campaign updated successfully!", "success");
+
+      const merged = {
+        ...editingCampaign,
+        ...payload,
+        content: payload.messageBody,
+        ...(updated && typeof updated === "object" ? updated : {})
+      };
+
+      setCampaigns((prev) =>
+        prev.map((c) => (String(c.id) === String(editingCampaign.id) ? { ...c, ...merged } : c))
+      );
+
+      if (selectedCampaign && String(selectedCampaign.id) === String(editingCampaign.id)) {
+        setSelectedCampaign((prev) => ({ ...prev, ...merged }));
+      }
+
+      setEditingCampaign(null);
+      fetchCampaigns();
+    } catch (err) {
+      console.error("Failed to update campaign:", err);
+      const errorMsg = err.message || err.details?.message || "Failed to update campaign";
+      showToast(`Update failed: ${errorMsg}`, "error");
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -669,6 +760,29 @@ export default function CrmCampaignsPage() {
                           <td style={{ padding: "12px 16px", color: "#334155" }}>{c.responses ?? "—"}</td>
                           <td style={{ padding: "12px 16px", textAlign: "right" }}>
                             <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
+                              {status !== "COMPLETED" && status !== "CANCELLED" && (
+                                <button
+                                  onClick={() => handleOpenEdit(c)}
+                                  style={{
+                                    padding: "4px 10px",
+                                    borderRadius: "6px",
+                                    backgroundColor: "#F8FAFC",
+                                    color: "#334155",
+                                    border: "1px solid #CBD5E1",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "4px"
+                                  }}
+                                  title="Edit Campaign Details"
+                                >
+                                  <Edit3 size={11} />
+                                  <span>Edit</span>
+                                </button>
+                              )}
+
                               <button
                                 onClick={() => setSelectedCampaign(c)}
                                 style={{
@@ -982,6 +1096,275 @@ export default function CrmCampaignsPage() {
         </div>
       )}
 
+      {/* Edit Campaign Modal (PUT /api/crm/campaigns/{id}) */}
+      {editingCampaign && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.6)",
+            backdropFilter: "blur(4px)",
+            zIndex: 1300,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+          onClick={() => !editSubmitting && setEditingCampaign(null)}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "16px",
+              width: "100%",
+              maxWidth: "580px",
+              boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
+              overflow: "hidden",
+              maxHeight: "90vh",
+              display: "flex",
+              flexDirection: "column"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ padding: "18px 24px", borderBottom: "1px solid #E2E8F0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>
+                  Edit Campaign #{editingCampaign.id}
+                </h3>
+                <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748B" }}>
+                  Update campaign parameters via standard PUT /api/crm/campaigns/{editingCampaign.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={editSubmitting}
+                onClick={() => setEditingCampaign(null)}
+                style={{ background: "none", border: "none", color: "#64748B", cursor: editSubmitting ? "not-allowed" : "pointer" }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdate} style={{ padding: "20px 24px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
+                  Campaign Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Summer EV Charger Promotion 2026"
+                  value={editCampaignData.name}
+                  onChange={(e) => setEditCampaignData({ ...editCampaignData, name: e.target.value })}
+                  style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box" }}
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
+                    Campaign Type
+                  </label>
+                  <select
+                    value={editCampaignData.type}
+                    onChange={(e) => setEditCampaignData({ ...editCampaignData, type: e.target.value })}
+                    style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff" }}
+                  >
+                    <option value="OFFER">Offer</option>
+                    <option value="NEWSLETTER">Newsletter</option>
+                    <option value="POST">Post</option>
+                    <option value="WHATSAPP_OUTREACH">WhatsApp Outreach</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
+                    Status
+                  </label>
+                  <select
+                    value={editCampaignData.status}
+                    onChange={(e) => setEditCampaignData({ ...editCampaignData, status: e.target.value })}
+                    style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff" }}
+                  >
+                    <option value="DRAFT">Draft</option>
+                    <option value="SCHEDULED">Scheduled</option>
+                    <option value="ACTIVE">Active</option>
+                    <option value="PAUSED">Paused</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
+                    Scheduled Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editCampaignData.scheduledDate}
+                    onChange={(e) => setEditCampaignData({ ...editCampaignData, scheduledDate: e.target.value })}
+                    style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box" }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
+                    Objective (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Boost Q4 B2B charger sales"
+                    value={editCampaignData.objective}
+                    onChange={(e) => setEditCampaignData({ ...editCampaignData, objective: e.target.value })}
+                    style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box" }}
+                  />
+                </div>
+              </div>
+
+              {/* Delivery Channel */}
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "6px" }}>
+                  Delivery Channel
+                </label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" }}>
+                  {[
+                    { id: "EMAIL", label: "✉️ Email Only" },
+                    { id: "WHATSAPP", label: "💬 WhatsApp Only" },
+                    { id: "BOTH", label: "🚀 Both (Email + WA)" }
+                  ].map((ch) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setEditCampaignData({ ...editCampaignData, channel: ch.id })}
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: "8px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        border: editCampaignData.channel === ch.id ? "2px solid #2563EB" : "1px solid #CBD5E1",
+                        backgroundColor: editCampaignData.channel === ch.id ? "#EFF6FF" : "#ffffff",
+                        color: editCampaignData.channel === ch.id ? "#1D4ED8" : "#475569",
+                        cursor: "pointer",
+                        transition: "all 0.15s"
+                      }}
+                    >
+                      {ch.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
+                  Subject / Header
+                </label>
+                <input
+                  type="text"
+                  placeholder="Email subject line or WhatsApp alert headline"
+                  value={editCampaignData.subject}
+                  onChange={(e) => setEditCampaignData({ ...editCampaignData, subject: e.target.value })}
+                  style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box" }}
+                />
+              </div>
+
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                  <label style={{ fontSize: "12px", fontWeight: 600, color: "#475569" }}>
+                    Message Template
+                  </label>
+                  <div style={{ display: "flex", gap: "6px" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleInsertEditTag("{{contactName}}")}
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "4px",
+                        backgroundColor: "#F1F5F9",
+                        border: "1px solid #CBD5E1",
+                        fontSize: "11px",
+                        color: "#2563EB",
+                        fontWeight: 600,
+                        cursor: "pointer"
+                      }}
+                    >
+                      + Contact Name
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleInsertEditTag("{{companyName}}")}
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "4px",
+                        backgroundColor: "#F1F5F9",
+                        border: "1px solid #CBD5E1",
+                        fontSize: "11px",
+                        color: "#2563EB",
+                        fontWeight: 600,
+                        cursor: "pointer"
+                      }}
+                    >
+                      + Company Name
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  rows={4}
+                  placeholder="Hello {{contactName}}, check our latest discounts for {{companyName}}!"
+                  value={editCampaignData.messageBody}
+                  onChange={(e) => setEditCampaignData({ ...editCampaignData, messageBody: e.target.value })}
+                  style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#475569", marginBottom: "4px" }}>
+                  Target Audience Segment
+                </label>
+                <select
+                  value={editCampaignData.segmentId}
+                  onChange={(e) => setEditCampaignData({ ...editCampaignData, segmentId: e.target.value })}
+                  style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff" }}
+                >
+                  <option value="">-- Keep Current Audience / Choose Segment --</option>
+                  {segments.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Saved Segment: {s.name} ({s.matchedCount ?? s.count ?? "Ready"})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
+                <button
+                  type="button"
+                  disabled={editSubmitting}
+                  onClick={() => setEditingCampaign(null)}
+                  style={{ padding: "9px 16px", borderRadius: "8px", backgroundColor: "#fff", border: "1px solid #CBD5E1", fontSize: "13px", color: "#475569", cursor: "pointer" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSubmitting}
+                  style={{
+                    padding: "9px 20px",
+                    borderRadius: "8px",
+                    backgroundColor: "#2563EB",
+                    border: "none",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    color: "#fff",
+                    cursor: editSubmitting ? "not-allowed" : "pointer"
+                  }}
+                >
+                  {editSubmitting ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Step 2: Campaign Detail & Live Dispatch View Modal */}
       {selectedCampaign && (
         <div
@@ -1125,27 +1508,51 @@ export default function CrmCampaignsPage() {
                   </button>
                 </div>
 
-                <button
-                  onClick={() => handleSendCampaign(selectedCampaign.id)}
-                  disabled={sendingLoading}
-                  style={{
-                    padding: "9px 20px",
-                    borderRadius: "8px",
-                    backgroundColor: "#16A34A",
-                    color: "#ffffff",
-                    border: "none",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    cursor: sendingLoading ? "not-allowed" : "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    boxShadow: "0 2px 4px rgba(22, 163, 74, 0.25)"
-                  }}
-                >
-                  <Send size={15} />
-                  <span>{sendingLoading ? "Dispatching..." : "Send Campaign Now"}</span>
-                </button>
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  {selectedCampaign.status !== "COMPLETED" && selectedCampaign.status !== "CANCELLED" && (
+                    <button
+                      onClick={() => handleOpenEdit(selectedCampaign)}
+                      style={{
+                        padding: "9px 16px",
+                        borderRadius: "8px",
+                        backgroundColor: "#EFF6FF",
+                        color: "#1D4ED8",
+                        border: "1px solid #BFDBFE",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px"
+                      }}
+                    >
+                      <Edit3 size={14} />
+                      <span>Edit Campaign</span>
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => handleSendCampaign(selectedCampaign.id)}
+                    disabled={sendingLoading}
+                    style={{
+                      padding: "9px 20px",
+                      borderRadius: "8px",
+                      backgroundColor: "#16A34A",
+                      color: "#ffffff",
+                      border: "none",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      cursor: sendingLoading ? "not-allowed" : "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      boxShadow: "0 2px 4px rgba(22, 163, 74, 0.25)"
+                    }}
+                  >
+                    <Send size={15} />
+                    <span>{sendingLoading ? "Dispatching..." : "Send Campaign Now"}</span>
+                  </button>
+                </div>
               </div>
 
               {/* Live Stats Counters */}
