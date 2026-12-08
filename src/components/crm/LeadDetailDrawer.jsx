@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   X,
   Building,
@@ -7,8 +8,6 @@ import {
   MapPin,
   Calendar,
   User,
-  Clock,
-  ArrowRight,
   CheckCircle,
   Copy,
   Globe,
@@ -18,10 +17,7 @@ import {
   Layers,
   Info,
   Edit2,
-  Check,
-  Tag,
   Save,
-  RotateCcw,
   AlertTriangle,
   CheckCircle2,
   Lock,
@@ -32,13 +28,14 @@ import {
   Eye,
   Download,
   Film,
-  Image as ImageIcon
-} from "lucide-react";
+  Trash2
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 import { staffService } from "../../services/staffService";
-import { LeadStatusBadge } from "./CrmBadge";
+import { orderService } from "../../services/orderService";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { LogLeadMessageModal } from "./LogLeadMessageModal";
+import { CreateOrderTrackingModal } from "./CreateOrderTrackingModal";
 import {
   parseMessageAndAttachments,
   formatFileSize,
@@ -107,17 +104,57 @@ const COMPANY_SIZES = [
   "500+ Employees"
 ];
 
+const CRM_DESIGNATIONS = [
+  "Owner",
+  "Director",
+  "Manager",
+  "Purchase Manager",
+  "Procurement Head",
+  "Engineer",
+  "Other"
+];
+
+const CRM_PRODUCT_OPTIONS = [
+  "EV Charger",
+  "AC Charger",
+  "DC Charger",
+  "Charging Station",
+  "Installation",
+  "AMC / Service",
+  "Software",
+  "Other"
+];
+
+const LOST_REASON_OPTIONS = [
+  "Price too high",
+  "Competitor selected",
+  "Requirement cancelled",
+  "No response",
+  "Not interested",
+  "Budget issue",
+  "Wrong requirement",
+  "Other"
+];
+
 export const LeadDetailDrawer = ({
   leadId,
   isOpen,
   onClose,
   onLeadUpdated,
-  showToast
+  showToast,
+  initialLead = null,
+  initialActivities = []
 }) => {
-  const [lead, setLead] = useState(null);
-  const [activities, setActivities] = useState([]);
+  const userRole = (localStorage.getItem("userRole") || "").toUpperCase();
+  const isAdmin = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
+  // Approve Lost and Revoke Lost actions are restricted ONLY to Administrator (ADMIN)
+  const isReviewAdmin = isAdmin;
+  const navigate = useNavigate();
+
+  const [lead, setLead] = useState(initialLead);
+  const [activities, setActivities] = useState(initialActivities);
   const [staffList, setStaffList] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(leadId && !initialLead);
   const [updating, setUpdating] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
@@ -125,12 +162,24 @@ export const LeadDetailDrawer = ({
   const [isEditing, setIsEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editFormData, setEditFormData] = useState({});
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletingLead, setDeletingLead] = useState(false);
 
   // Confirmation dialog modal & conversion state
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [convertedOpp, setConvertedOpp] = useState(null);
   const [showLogMessageModal, setShowLogMessageModal] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState(null);
+
+  // Order Tracking modal state
+  const [showOrderTrackingModal, setShowOrderTrackingModal] = useState(false);
+
+  // Lost Reason Modal & Admin Lost Review state
+  const [lostReasonModalOpen, setLostReasonModalOpen] = useState(false);
+  const [lostReasonChoice, setLostReasonChoice] = useState("");
+  const [customLostReason, setCustomLostReason] = useState("");
+  const [lostNotes, setLostNotes] = useState("");
+  const [submittingLost, setSubmittingLost] = useState(false);
 
   const fetchLeadDetails = useCallback(async () => {
     if (!leadId) return;
@@ -145,8 +194,8 @@ export const LeadDetailDrawer = ({
       const staffArr = Array.isArray(allStaff)
         ? allStaff
         : Array.isArray(allStaff?.data)
-        ? allStaff.data
-        : [];
+          ? allStaff.data
+          : [];
       setStaffList(staffArr);
 
       const actArr = Array.isArray(activityData) ? activityData : [];
@@ -249,6 +298,74 @@ export const LeadDetailDrawer = ({
 
   const currentStatus = (lead?.status || "NEW").toUpperCase();
 
+  const handleOpenOrderTracking = async () => {
+    setUpdating(true);
+    try {
+      let orderId = lead?.orderId || lead?.associatedOrderId;
+
+      if (!orderId) {
+        try {
+          const cached = orderService.getCachedOrders();
+          const match = cached.find((o) =>
+            (lead?.companyName && (o.companyName === lead.companyName || o.customerName === lead.companyName)) ||
+            (lead?.contactPhone && o.mobileNumber === lead.contactPhone) ||
+            (lead?.contactEmail && (o.customerEmail === lead.contactEmail || o.email === lead.contactEmail))
+          );
+          if (match) orderId = match.id || match.orderNumber;
+        } catch {
+          // ignore cache lookup
+        }
+      }
+
+      if (!orderId) {
+        const contactPerson = lead?.contactName || lead?.title || lead?.companyName || "Valued Customer";
+        const orderPayload = {
+          customerName: contactPerson,
+          companyName: lead?.companyName || null,
+          mobileNumber: (lead?.contactPhone || lead?.phone || "").trim() || "9999999999",
+          customerEmail: (lead?.contactEmail || lead?.email || "").trim() || null,
+          piNumber: `PI-${Date.now().toString().slice(-6)}`,
+          expectedDeliveryDate: lead?.deliveryDate || new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
+          totalInvoiceAmount: Number(lead?.estimatedValue) || 0,
+          receivedAmount: 0,
+          priority: "medium",
+          orderItems: [
+            {
+              productDetails: (productInterests && productInterests.length > 0)
+                ? productInterests.join(", ")
+                : (lead?.title || "EV Charging Equipment"),
+              quantity: 1,
+              project: "EV Battery"
+            }
+          ],
+          orderStatus: "sales_registered"
+        };
+
+        try {
+          const created = await orderService.salesCreateOrder(orderPayload);
+          if (created) {
+            orderId = created.id || created.orderNumber;
+          }
+        } catch (createErr) {
+          console.warn("Could not auto-register order, navigating to orders list:", createErr);
+        }
+      }
+
+      if (orderId) {
+        navigate(`/dashboard/orders?orderId=${orderId}`, { state: { orderId } });
+      } else {
+        navigate("/dashboard/orders");
+      }
+      onClose?.();
+    } catch (err) {
+      console.error("Failed to open order tracking:", err);
+      navigate("/dashboard/orders");
+      onClose?.();
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const handleCopyLeadNumber = () => {
     const textToCopy = lead?.leadNumber || `LD-${leadId}`;
     navigator.clipboard?.writeText(textToCopy);
@@ -259,6 +376,14 @@ export const LeadDetailDrawer = ({
 
   // Status transition with explicit confirmation modal
   const requestStatusChange = (newStatus) => {
+    if (newStatus === "LOST") {
+      setLostReasonChoice("");
+      setCustomLostReason("");
+      setLostNotes("");
+      setLostReasonModalOpen(true);
+      return;
+    }
+
     const statusLabels = {
       CONTACTED: "Contacted",
       QUALIFIED: "Qualified",
@@ -270,8 +395,6 @@ export const LeadDetailDrawer = ({
     let warningNote = `This will move the lead from ${currentStatus} to ${targetLabel}.`;
     if (newStatus === "QUALIFIED") {
       warningNote = "Marking this lead as Qualified confirms eligibility for Opportunity conversion. Only Qualified leads with an associated company can be converted.";
-    } else if (newStatus === "LOST") {
-      warningNote = "Warning: Marking this lead as Lost is a terminal action. You will not be able to transition or convert this lead once marked as Lost.";
     }
 
     setConfirmDialog({
@@ -279,7 +402,7 @@ export const LeadDetailDrawer = ({
       message: `Are you sure you want to change the status of lead "${lead?.title || lead?.leadNumber || `LD-${leadId}`}" to ${targetLabel}?`,
       warningNote,
       confirmText: `Yes, Mark as ${targetLabel}`,
-      confirmColor: newStatus === "LOST" ? "#DC2626" : newStatus === "QUALIFIED" ? "#10B981" : "#2563EB",
+      confirmColor: newStatus === "QUALIFIED" ? "#10B981" : "#2563EB",
       onConfirm: async () => {
         setConfirmDialog(null);
         await executeStatusChange(newStatus);
@@ -313,6 +436,128 @@ export const LeadDetailDrawer = ({
       setUpdating(false);
     }
   };
+
+  // Lost Reason submission with reason & note recording (POST /api/crm/leads/{id}/lost-request)
+  const handleSaveLostReason = async () => {
+    const finalReason = lostReasonChoice === "Other" ? customLostReason.trim() : lostReasonChoice;
+    if (!finalReason) {
+      showToast?.("Please select or enter a lost reason", "error");
+      return;
+    }
+    setSubmittingLost(true);
+    try {
+      await crmService.requestLeadLost(leadId, {
+        reason: finalReason,
+        lostReason: finalReason,
+        lost_reason: finalReason,
+        notes: lostNotes.trim(),
+        lostNotes: lostNotes.trim()
+      });
+      try {
+        await crmService.logActivity({
+          leadId,
+          companyId: lead?.companyId || null,
+          contactId: lead?.contactId || null,
+          activityType: "note",
+          subject: "Lost Request Submitted",
+          notes: `[Lost Reason: ${finalReason}] ${lostNotes.trim() ? `Notes: ${lostNotes.trim()}` : ""}`
+        });
+      } catch (actErr) {
+        console.warn("Failed to log lost activity:", actErr);
+      }
+      showToast?.("Lost Request submitted for admin review", "success");
+      setLostReasonModalOpen(false);
+      setLostReasonChoice("");
+      setCustomLostReason("");
+      setLostNotes("");
+      await fetchLeadDetails();
+      onLeadUpdated?.();
+    } catch (err) {
+      console.error("Failed to submit lost request:", err);
+      showToast?.(err.message || "Failed to submit lost request", "error");
+    } finally {
+      setSubmittingLost(false);
+    }
+  };
+
+  // Admin approval for Lost Lead (PUT /api/crm/leads/{id}/approve-lost)
+  const handleAdminApproveLost = async () => {
+    if (!isReviewAdmin) {
+      showToast?.("Access Denied: Only Administrator can approve lost leads.", "error");
+      return;
+    }
+    setUpdating(true);
+    try {
+      await crmService.approveLeadLost(leadId, { adminNotes: "Lost status approved by Administrator." });
+      await crmService.logActivity({
+        leadId,
+        companyId: lead?.companyId || null,
+        contactId: lead?.contactId || null,
+        activityType: "note",
+        subject: "Lost Status Approved",
+        notes: "Lost status approved by Administrator."
+      });
+      showToast?.("Lost status approved successfully", "success");
+      await fetchLeadDetails();
+      onLeadUpdated?.();
+    } catch (err) {
+      showToast?.(err.message || "Failed to approve lost status", "error");
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  // Admin Reject / Revoke for Lost Lead (PUT /api/crm/leads/{id}/revoke-lost)
+  const handleAdminRejectLost = async () => {
+    if (!isReviewAdmin) {
+      showToast?.("Access Denied: Only Administrator can revoke lost leads.", "error");
+      return;
+    }
+    setUpdating(true);
+    try {
+      await crmService.revokeLeadLost(leadId, { adminNotes: "Lost request revoked. Restored to active leads." });
+      await crmService.logActivity({
+        leadId,
+        companyId: lead?.companyId || null,
+        contactId: lead?.contactId || null,
+        activityType: "note",
+        subject: "Lost Request Revoked",
+        notes: "Lost request revoked. Restored to active leads."
+      });
+      showToast?.("Lost request revoked. Lead restored to active status.", "info");
+      await fetchLeadDetails();
+      onLeadUpdated?.();
+    } catch (err) {
+      showToast?.(err.message || "Failed to revoke lost request", "error");
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  // Detected lost reason from lead notes or activities
+  const detectedLostReason = useMemo(() => {
+    if (!lead) return "";
+    if (lead.lostReason) return lead.lostReason;
+    const match = (lead.notes || "").match(/\[Lost Reason:\s*([^\]]+)\]/i);
+    if (match && match[1]) return match[1].trim();
+    for (const act of activities || []) {
+      const actMatch = (act.notes || act.subject || "").match(/\[Lost Reason:\s*([^\]]+)\]/i);
+      if (actMatch && actMatch[1]) return actMatch[1].trim();
+    }
+    return "";
+  }, [lead, activities]);
+
+  // Dedicated Call Log History filtered from activities
+  const callLogs = useMemo(() => {
+    if (!activities || !Array.isArray(activities)) return [];
+    return activities
+      .filter((a) => {
+        const type = (a.activityType || "").toLowerCase();
+        const sub = (a.subject || "").toLowerCase();
+        return type === "call" || sub.includes("call");
+      })
+      .sort((a, b) => new Date(b.activityDate || b.createdAt || 0) - new Date(a.activityDate || a.createdAt || 0));
+  }, [activities]);
 
   // Convert to Opportunity with validation & explicit confirmation
   const requestConvert = () => {
@@ -369,6 +614,16 @@ export const LeadDetailDrawer = ({
   // Start Edit mode
   const handleStartEdit = () => {
     if (!lead) return;
+    const initialProds = [];
+    if (lead.productInterest) {
+      initialProds.push(...lead.productInterest.split(",").map((s) => s.trim()).filter(Boolean));
+    } else if (lead.tags) {
+      initialProds.push(...lead.tags.split(",").map((s) => s.trim()).filter(Boolean));
+    }
+    const standardProducts = CRM_PRODUCT_OPTIONS.filter((p) => p !== "Other");
+    const selectedStandard = initialProds.filter((p) => standardProducts.includes(p));
+    const customProds = initialProds.filter((p) => !standardProducts.includes(p));
+
     setEditFormData({
       contactName: lead.contactName || "",
       contactPhone: lead.contactPhone || "",
@@ -384,7 +639,9 @@ export const LeadDetailDrawer = ({
       estimatedValue: lead.estimatedValue != null ? String(lead.estimatedValue) : "",
       nextFollowUpDate: lead.nextFollowUpDate || "",
       ownerAdminId: lead.ownerAdminId ? String(lead.ownerAdminId) : "",
-      currentSolution: lead.currentSolution || ""
+      currentSolution: lead.currentSolution || "",
+      selectedProducts: selectedStandard.length > 0 ? (customProds.length > 0 ? [...selectedStandard, "Other"] : selectedStandard) : (customProds.length > 0 ? ["Other"] : []),
+      otherProductRequirement: customProds.join(", ")
     });
     setIsEditing(true);
   };
@@ -400,7 +657,30 @@ export const LeadDetailDrawer = ({
     e?.preventDefault();
     setSavingEdit(true);
     try {
-      // 1. Update Company details if companyId exists
+      // 1. Compute formatted product interests
+      const selectedProds = editFormData.selectedProducts || [];
+      const finalProds = selectedProds.filter((p) => p !== "Other");
+      if (selectedProds.includes("Other") && editFormData.otherProductRequirement?.trim()) {
+        finalProds.push(editFormData.otherProductRequirement.trim());
+      }
+      const productStr = finalProds.join(", ");
+
+      // 2. Persist core Lead fields via PUT /api/crm/leads/{id} (UpdateLeadDTO)
+      const parsedEstVal = editFormData.estimatedValue !== "" && editFormData.estimatedValue != null
+        ? parseFloat(editFormData.estimatedValue)
+        : undefined;
+      await crmService.updateLead(leadId, {
+        contactName: editFormData.contactName?.trim() || undefined,
+        contactPhone: editFormData.contactPhone?.trim() || undefined,
+        contactEmail: editFormData.contactEmail?.trim() || undefined,
+        designation: editFormData.designation?.trim() || undefined,
+        companyName: editFormData.companyName?.trim() || undefined,
+        productInterest: productStr || undefined,
+        estimatedValue: !Number.isNaN(parsedEstVal) ? parsedEstVal : undefined,
+        nextFollowUpDate: editFormData.nextFollowUpDate || undefined
+      });
+
+      // 3. Update Company details if companyId exists
       if (lead?.companyId) {
         await crmService.updateCompany(lead.companyId, {
           name: editFormData.companyName.trim() || lead.companyName,
@@ -418,13 +698,15 @@ export const LeadDetailDrawer = ({
         });
       }
 
-      // 2. Update Lead Owner if changed
-      const newOwnerId = Number(editFormData.ownerAdminId);
-      if (Number.isInteger(newOwnerId) && newOwnerId > 0 && String(newOwnerId) !== String(lead?.ownerAdminId)) {
-        await crmService.bulkAssignLeads([leadId], newOwnerId);
+      // 4. Update Lead Owner if changed (Only allowed for Admin)
+      if (isAdmin) {
+        const newOwnerId = Number(editFormData.ownerAdminId);
+        if (Number.isInteger(newOwnerId) && newOwnerId > 0 && String(newOwnerId) !== String(lead?.ownerAdminId)) {
+          await crmService.bulkAssignLeads([leadId], newOwnerId);
+        }
       }
 
-      // 3. Log an activity note for this edit
+      // 5. Log an activity note for this edit with all updated details
       try {
         await crmService.logActivity({
           leadId,
@@ -432,7 +714,7 @@ export const LeadDetailDrawer = ({
           contactId: lead?.contactId || null,
           activityType: "note",
           subject: "Lead Details Updated",
-          notes: `Updated lead details. Company: ${editFormData.companyName || "-"}, Contact: ${editFormData.contactName || "-"}, Industry: ${editFormData.industry || "-"}`
+          notes: `Updated lead details. Company: ${editFormData.companyName || "-"}, Contact: ${editFormData.contactName || "-"}, Designation: ${editFormData.designation || "-"}, Industry: ${editFormData.industry || "-"}${productStr ? `, Products: ${productStr}` : ""}`
         });
       } catch (actErr) {
         console.warn("Could not log edit activity:", actErr);
@@ -444,9 +726,28 @@ export const LeadDetailDrawer = ({
       onLeadUpdated?.();
     } catch (err) {
       console.error("Failed to update lead details:", err);
-      showToast?.(err.message || "Failed to update lead details", "error");
+      const dupMsg = err?.status === 409
+        ? (err?.message || "Duplicate phone or email found on another lead.")
+        : (err?.message || "Failed to update lead details");
+      showToast?.(dupMsg, "error");
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteLead = async () => {
+    if (!leadId) return;
+    setDeletingLead(true);
+    try {
+      await crmService.deleteLead(leadId);
+      showToast?.("Lead deleted successfully", "success");
+      setShowDeleteConfirm(false);
+      onLeadUpdated?.();
+      onClose?.();
+    } catch (err) {
+      showToast?.(err?.message || "Failed to delete lead", "error");
+    } finally {
+      setDeletingLead(false);
     }
   };
 
@@ -676,18 +977,18 @@ export const LeadDetailDrawer = ({
                     currentStatus === "QUALIFIED"
                       ? "#DCFCE7"
                       : currentStatus === "CONTACTED"
-                      ? "#FEF3C7"
-                      : currentStatus === "LOST"
-                      ? "#FEE2E2"
-                      : "#EFF6FF",
+                        ? "#FEF3C7"
+                        : currentStatus === "LOST"
+                          ? "#FEE2E2"
+                          : "#EFF6FF",
                   color:
                     currentStatus === "QUALIFIED"
                       ? "#15803D"
                       : currentStatus === "CONTACTED"
-                      ? "#B45309"
-                      : currentStatus === "LOST"
-                      ? "#B91C1C"
-                      : "#1D4ED8",
+                        ? "#B45309"
+                        : currentStatus === "LOST"
+                          ? "#B91C1C"
+                          : "#1D4ED8",
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "4px"
@@ -702,10 +1003,10 @@ export const LeadDetailDrawer = ({
                       currentStatus === "QUALIFIED"
                         ? "#16A34A"
                         : currentStatus === "CONTACTED"
-                        ? "#F59E0B"
-                        : currentStatus === "LOST"
-                        ? "#DC2626"
-                        : "#2563EB"
+                          ? "#F59E0B"
+                          : currentStatus === "LOST"
+                            ? "#DC2626"
+                            : "#2563EB"
                   }}
                 />
                 {currentStatus.charAt(0) + currentStatus.slice(1).toLowerCase()}
@@ -713,7 +1014,7 @@ export const LeadDetailDrawer = ({
             </div>
 
             <h3 style={{ margin: 0, fontSize: "19px", fontWeight: 700, color: "#0F172A" }}>
-              {lead?.title || "Lead Details"}
+              {lead?.companyName ? `${lead.companyName} — ${lead?.title || lead?.contactName || "Lead Details"}` : (lead?.title || "Lead Details")}
             </h3>
             <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#64748B" }}>
               Added on {formatDateOnly(lead?.createdAt)} • Source:{" "}
@@ -721,19 +1022,44 @@ export const LeadDetailDrawer = ({
             </p>
           </div>
 
-          <button
-            onClick={onClose}
-            style={{
-              background: "none",
-              border: "none",
-              color: "#94A3B8",
-              cursor: "pointer",
-              padding: "6px",
-              borderRadius: "6px"
-            }}
-          >
-            <X size={20} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            {lead && (
+              <button
+                type="button"
+                title="Delete Lead"
+                onClick={() => setShowDeleteConfirm(true)}
+                style={{
+                  background: "#FEF2F2",
+                  border: "1px solid #FECACA",
+                  color: "#DC2626",
+                  cursor: "pointer",
+                  padding: "6px 8px",
+                  borderRadius: "6px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  fontSize: "12px",
+                  fontWeight: 600
+                }}
+              >
+                <Trash2 size={14} />
+                <span>Delete</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              style={{
+                background: "none",
+                border: "none",
+                color: "#94A3B8",
+                cursor: "pointer",
+                padding: "6px",
+                borderRadius: "6px"
+              }}
+            >
+              <X size={20} />
+            </button>
+          </div>
         </div>
 
         {/* Drawer Body */}
@@ -785,8 +1111,8 @@ export const LeadDetailDrawer = ({
                         getStepStatus("new") === "done"
                           ? "#10B981"
                           : getStepStatus("new") === "current"
-                          ? "#2563EB"
-                          : "#CBD5E1",
+                            ? "#2563EB"
+                            : "#CBD5E1",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -805,8 +1131,8 @@ export const LeadDetailDrawer = ({
                         getStepStatus("new") === "current"
                           ? "#1D4ED8"
                           : getStepStatus("new") === "done"
-                          ? "#059669"
-                          : "#64748B"
+                            ? "#059669"
+                            : "#64748B"
                     }}
                   >
                     New
@@ -825,8 +1151,8 @@ export const LeadDetailDrawer = ({
                         getStepStatus("contacted") === "done"
                           ? "#10B981"
                           : getStepStatus("contacted") === "current"
-                          ? "#F59E0B"
-                          : "#CBD5E1",
+                            ? "#F59E0B"
+                            : "#CBD5E1",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -845,8 +1171,8 @@ export const LeadDetailDrawer = ({
                         getStepStatus("contacted") === "current"
                           ? "#B45309"
                           : getStepStatus("contacted") === "done"
-                          ? "#059669"
-                          : "#64748B"
+                            ? "#059669"
+                            : "#64748B"
                     }}
                   >
                     Contacted
@@ -865,8 +1191,8 @@ export const LeadDetailDrawer = ({
                         getStepStatus("qualified") === "done"
                           ? "#10B981"
                           : getStepStatus("qualified") === "current"
-                          ? "#10B981"
-                          : "#CBD5E1",
+                            ? "#10B981"
+                            : "#CBD5E1",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -933,15 +1259,6 @@ export const LeadDetailDrawer = ({
                     }}
                   >
                     Lost
-                  </span>
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      color: currentStatus === "NURTURE" ? "#8B5CF6" : "#94A3B8",
-                      fontWeight: currentStatus === "NURTURE" ? 700 : 500
-                    }}
-                  >
-                    Nurture
                   </span>
                 </div>
               </div>
@@ -1072,28 +1389,126 @@ export const LeadDetailDrawer = ({
                 </div>
               )}
 
-              {currentStatus === "LOST" && (
+              {(currentStatus === "LOST" || (lead?.lostApprovalStatus || "").toUpperCase() === "PENDING") && (
                 <div
                   style={{
                     display: "flex",
-                    alignItems: "flex-start",
+                    flexDirection: "column",
                     gap: "10px",
-                    padding: "12px 14px",
+                    padding: "14px 16px",
                     backgroundColor: "#FEF2F2",
                     border: "1px solid #FECACA",
                     borderRadius: "10px",
                     marginBottom: "12px"
                   }}
                 >
-                  <AlertTriangle size={18} color="#DC2626" style={{ flexShrink: 0, marginTop: "2px" }} />
-                  <div>
-                    <div style={{ fontSize: "12px", fontWeight: 700, color: "#991B1B", marginBottom: "2px" }}>
-                      Lead Closed as Lost
-                    </div>
-                    <div style={{ fontSize: "12px", color: "#B91C1C", lineHeight: 1.4 }}>
-                      This lead has been closed as Lost. No further transitions or opportunity conversions can be made.
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                    <AlertTriangle size={18} color="#DC2626" style={{ flexShrink: 0, marginTop: "2px" }} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#991B1B", marginBottom: "2px" }}>
+                        {(lead?.lostApprovalStatus || "").toUpperCase() === "PENDING" && currentStatus !== "LOST"
+                          ? "Pending Admin Lost Review"
+                          : "Lead Closed as Lost"}
+                      </div>
+                      <div style={{ fontSize: "12px", color: "#B91C1C", lineHeight: 1.4 }}>
+                        {(lead?.lostReason || detectedLostReason) ? (
+                          <span><strong>Lost Reason:</strong> {lead?.lostReason || detectedLostReason}</span>
+                        ) : (
+                          "This lead has been closed as Lost."
+                        )}
+                      </div>
                     </div>
                   </div>
+
+                  {/* Administration Review Controls */}
+                  {isReviewAdmin && (
+                    <div style={{ borderTop: "1px dashed #FCA5A5", paddingTop: "10px", display: "flex", flexDirection: "column", gap: "8px" }}>
+                      <div style={{ fontSize: "12px", color: "#7F1D1D", lineHeight: 1.4 }}>
+                        <strong>Admin Notification:</strong> “Lead [{lead.title || lead.leadNumber || "Lead"}] has been marked as LOST by [{lead.lostRequestedByAdminName || lead.ownerAdminName || "Sales Executive"}]. Please review and approve or revoke this action.”
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" }}>
+                        {((lead?.lostApprovalStatus || "").toUpperCase() === "PENDING" || (currentStatus === "LOST" && (lead?.lostApprovalStatus || "").toUpperCase() !== "APPROVED")) && (
+                          <button
+                            type="button"
+                            disabled={updating}
+                            onClick={handleAdminApproveLost}
+                            style={{
+                              padding: "6px 14px",
+                              borderRadius: "6px",
+                              backgroundColor: "#DC2626",
+                              color: "#fff",
+                              border: "none",
+                              fontSize: "12px",
+                              fontWeight: 600,
+                              cursor: updating ? "not-allowed" : "pointer"
+                            }}
+                          >
+                            {updating ? "Saving..." : "Approve Lost"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={updating}
+                          onClick={handleAdminRejectLost}
+                          style={{
+                            padding: "6px 14px",
+                            borderRadius: "6px",
+                            backgroundColor: "#FEF3C7",
+                            color: "#92400E",
+                            border: "1px solid #FCD34D",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: updating ? "not-allowed" : "pointer"
+                          }}
+                        >
+                          {updating ? "Saving..." : "Revoke / Rework"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Order Tracking action banner for Qualified / Converted / Won leads */}
+              {(currentStatus === "QUALIFIED" || currentStatus === "CONVERTED" || currentStatus === "WON") && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "10px 14px",
+                    backgroundColor: "#EFF6FF",
+                    border: "1px solid #BFDBFE",
+                    borderRadius: "10px",
+                    marginBottom: "12px",
+                    gap: "10px",
+                    flexWrap: "wrap"
+                  }}
+                >
+                  <div style={{ fontSize: "12px", color: "#1E40AF" }}>
+                    🚀 <strong>Confirmed Next Step:</strong> Track dispatch and delivery seamlessly in Order Tracking.
+                  </div>
+                  <button
+                    type="button"
+                    disabled={updating}
+                    onClick={handleOpenOrderTracking}
+                    style={{
+                      padding: "6px 14px",
+                      borderRadius: "6px",
+                      backgroundColor: "#2563EB",
+                      color: "#ffffff",
+                      border: "none",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: updating ? "not-allowed" : "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      boxShadow: "0 2px 4px rgba(37, 99, 235, 0.2)"
+                    }}
+                  >
+                    <span>📦 Open Order Tracking</span>
+                  </button>
                 </div>
               )}
 
@@ -1197,53 +1612,7 @@ export const LeadDetailDrawer = ({
                       </button>
                     )}
 
-                    {/* CONTACTED -> NURTURE */}
-                    {currentStatus === "CONTACTED" && (
-                      <button
-                        disabled={updating}
-                        onClick={() => requestStatusChange("NURTURE")}
-                        style={{
-                          padding: "8px 14px",
-                          borderRadius: "8px",
-                          backgroundColor: "#F3E8FF",
-                          color: "#7C3AED",
-                          border: "1px solid #DDD6FE",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px"
-                        }}
-                      >
-                        <span>⏳ Move to Nurture</span>
-                      </button>
-                    )}
-
-                    {/* NURTURE -> CONTACTED */}
-                    {currentStatus === "NURTURE" && (
-                      <button
-                        disabled={updating}
-                        onClick={() => requestStatusChange("CONTACTED")}
-                        style={{
-                          padding: "8px 14px",
-                          borderRadius: "8px",
-                          backgroundColor: "#EFF6FF",
-                          color: "#2563EB",
-                          border: "1px solid #BFDBFE",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px"
-                        }}
-                      >
-                        <span>📞 Re-contact Lead</span>
-                      </button>
-                    )}
-
-                    {/* Mark Lost (Allowed from NEW, CONTACTED, QUALIFIED, NURTURE) */}
+                    {/* Mark Lost (Allowed from NEW, CONTACTED, QUALIFIED) */}
                     <button
                       disabled={updating}
                       onClick={() => requestStatusChange("LOST")}
@@ -1351,14 +1720,41 @@ export const LeadDetailDrawer = ({
 
                   <div>
                     <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#475569", marginBottom: "3px" }}>
-                      Designation
+                      Designation / Role (Optional)
                     </label>
                     <input
                       type="text"
+                      list="lead-drawer-designation-options"
+                      placeholder="e.g. Purchase Manager"
                       value={editFormData.designation || ""}
                       onChange={(e) => setEditFormData({ ...editFormData, designation: e.target.value })}
                       style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "12px" }}
                     />
+                    <datalist id="lead-drawer-designation-options">
+                      {CRM_DESIGNATIONS.map((d) => (
+                        <option key={d} value={d} />
+                      ))}
+                    </datalist>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "4px" }}>
+                      {CRM_DESIGNATIONS.map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setEditFormData({ ...editFormData, designation: d })}
+                          style={{
+                            padding: "2px 6px",
+                            fontSize: "10px",
+                            borderRadius: "4px",
+                            border: editFormData.designation === d ? "1px solid #2563EB" : "1px solid #CBD5E1",
+                            backgroundColor: editFormData.designation === d ? "#EFF6FF" : "#F8FAFC",
+                            color: editFormData.designation === d ? "#1D4ED8" : "#475569",
+                            cursor: "pointer"
+                          }}
+                        >
+                          {d}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div>
@@ -1452,23 +1848,46 @@ export const LeadDetailDrawer = ({
                     </select>
                   </div>
 
-                  <div>
-                    <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#475569", marginBottom: "3px" }}>
-                      Lead Owner
-                    </label>
-                    <select
-                      value={editFormData.ownerAdminId || ""}
-                      onChange={(e) => setEditFormData({ ...editFormData, ownerAdminId: e.target.value })}
-                      style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "12px" }}
-                    >
-                      <option value="">-- Unassigned --</option>
-                      {staffList.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.name || st.email} ({st.role || "Staff"})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {isAdmin ? (
+                    <div>
+                      <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#475569", marginBottom: "3px" }}>
+                        Assigned Sales Executive
+                      </label>
+                      <select
+                        value={editFormData.ownerAdminId || ""}
+                        onChange={(e) => setEditFormData({ ...editFormData, ownerAdminId: e.target.value })}
+                        style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "12px" }}
+                      >
+                        <option value="">-- Unassigned --</option>
+                        {staffList.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.name || st.email} ({st.role || "Staff"})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div>
+                      <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#475569", marginBottom: "3px" }}>
+                        Assigned Sales Executive
+                      </label>
+                      <div
+                        style={{
+                          width: "100%",
+                          padding: "7px 10px",
+                          borderRadius: "6px",
+                          border: "1px solid #E2E8F0",
+                          backgroundColor: "#F8FAFC",
+                          fontSize: "12px",
+                          color: "#334155",
+                          fontWeight: 600,
+                          boxSizing: "border-box"
+                        }}
+                      >
+                        {lead?.ownerAdminName || "Unassigned"}
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#475569", marginBottom: "3px" }}>
@@ -1493,6 +1912,63 @@ export const LeadDetailDrawer = ({
                       style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "12px" }}
                     />
                   </div>
+                </div>
+
+                {/* Product Interest / Requirement (Select all that apply) */}
+                <div style={{ marginTop: "14px", padding: "12px", backgroundColor: "#F8FAFC", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
+                  <label style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#1E293B", marginBottom: "8px" }}>
+                    Product Interest / Requirement (Select all that apply)
+                  </label>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: "8px" }}>
+                    {CRM_PRODUCT_OPTIONS.map((prod) => {
+                      const selected = (editFormData.selectedProducts || []).includes(prod);
+                      return (
+                        <label
+                          key={prod}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            fontSize: "12px",
+                            color: selected ? "#1D4ED8" : "#475569",
+                            cursor: "pointer",
+                            padding: "4px 6px",
+                            backgroundColor: selected ? "#EFF6FF" : "#ffffff",
+                            borderRadius: "6px",
+                            border: selected ? "1px solid #93C5FD" : "1px solid #CBD5E1"
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => {
+                              const cur = editFormData.selectedProducts || [];
+                              const updated = cur.includes(prod)
+                                ? cur.filter((p) => p !== prod)
+                                : [...cur, prod];
+                              setEditFormData({ ...editFormData, selectedProducts: updated });
+                            }}
+                          />
+                          <span>{prod}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  {(editFormData.selectedProducts || []).includes("Other") && (
+                    <div style={{ marginTop: "10px" }}>
+                      <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#475569", marginBottom: "3px" }}>
+                        Please specify other requirement
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Enter custom requirement..."
+                        value={editFormData.otherProductRequirement || ""}
+                        onChange={(e) => setEditFormData({ ...editFormData, otherProductRequirement: e.target.value })}
+                        style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "12px" }}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
@@ -1746,7 +2222,7 @@ export const LeadDetailDrawer = ({
                     </div>
 
                     <div>
-                      <span style={{ color: "#64748B", fontSize: "11px", display: "block", marginBottom: "2px" }}>Lead Owner</span>
+                      <span style={{ color: "#64748B", fontSize: "11px", display: "block", marginBottom: "2px" }}>Assigned Sales Executive</span>
                       <div style={{ fontWeight: 600, color: "#0F172A" }}>
                         {lead.ownerAdminName || "Unassigned"}
                       </div>
@@ -1862,7 +2338,123 @@ export const LeadDetailDrawer = ({
               </div>
             </div>
 
-            {/* 4.5 Recorded Message History Section */}
+            {/* 4.5 Dedicated Call Log History (Requirement 4) */}
+            <div
+              style={{
+                backgroundColor: "#ffffff",
+                border: "1px solid #E2E8F0",
+                borderRadius: "12px",
+                padding: "16px",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.03)"
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Phone size={16} color="#2563EB" />
+                  <h4 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#0F172A" }}>
+                    Call Log History
+                  </h4>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      backgroundColor: "#EFF6FF",
+                      color: "#2563EB",
+                      padding: "2px 7px",
+                      borderRadius: "10px"
+                    }}
+                  >
+                    {callLogs.length}
+                  </span>
+                </div>
+              </div>
+
+              {callLogs.length === 0 ? (
+                <div
+                  style={{
+                    padding: "20px 16px",
+                    textAlign: "center",
+                    backgroundColor: "#F8FAFC",
+                    borderRadius: "10px",
+                    border: "1px dashed #CBD5E1"
+                  }}
+                >
+                  <Phone size={22} color="#94A3B8" style={{ margin: "0 auto 6px" }} />
+                  <div style={{ fontSize: "13px", color: "#64748B", fontWeight: 500 }}>
+                    No call logs recorded yet for this lead.
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {callLogs.map((call, idx) => (
+                    <div
+                      key={call.id || idx}
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: "8px",
+                        backgroundColor: "#F8FAFC",
+                        border: "1px solid #E2E8F0",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              padding: "2px 7px",
+                              borderRadius: "4px",
+                              backgroundColor: "#EFF6FF",
+                              color: "#1D4ED8"
+                            }}
+                          >
+                            📞 {call.subject || "Call Log"}
+                          </span>
+                          {call.callOutcome && (
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                fontWeight: 600,
+                                padding: "2px 6px",
+                                borderRadius: "4px",
+                                backgroundColor: "#ECFDF5",
+                                color: "#059669"
+                              }}
+                            >
+                              Outcome: {call.callOutcome}
+                            </span>
+                          )}
+                        </div>
+                        <span style={{ fontSize: "11.5px", color: "#64748B" }}>
+                          {formatDate(call.activityDate || call.createdAt)}
+                        </span>
+                      </div>
+
+                      {call.notes && (
+                        <div style={{ fontSize: "12.5px", color: "#334155", lineHeight: 1.4, whiteSpace: "pre-wrap" }}>
+                          {call.notes}
+                        </div>
+                      )}
+
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", color: "#64748B", borderTop: "1px solid #F1F5F9", paddingTop: "6px" }}>
+                        <span>Logged by: <strong>{call.performedByAdminName || lead.ownerAdminName || "Sales Executive"}</strong></span>
+                        {(call.durationMinutes || call.callDurationSeconds) && (
+                          <span>Duration: <strong>{call.durationMinutes ? `${call.durationMinutes}m` : `${Math.round(call.callDurationSeconds / 60)}m`}</strong></span>
+                        )}
+                        {(call.followUpDate || call.nextFollowUpDate) && (
+                          <span>Follow-up: <strong>{formatDateOnly(call.followUpDate || call.nextFollowUpDate)}</strong></span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 4.6 Recorded Message History Section */}
             <div
               style={{
                 backgroundColor: "#ffffff",
@@ -2535,6 +3127,261 @@ export const LeadDetailDrawer = ({
                 }}
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Order Tracking Modal */}
+      {showOrderTrackingModal && lead && (
+        <CreateOrderTrackingModal
+          isOpen={showOrderTrackingModal}
+          onClose={() => setShowOrderTrackingModal(false)}
+          initialData={{
+            leadId: lead.id,
+            companyName: lead.companyName,
+            contactName: lead.contactName || lead.title,
+            phone: lead.contactPhone || lead.phone,
+            email: lead.contactEmail,
+            product: productInterests.join(", ") || lead.title,
+            requirement: lead.notes || "",
+            quantity: 1,
+            expectedValue: lead.estimatedValue,
+            city: lead.city,
+            state: lead.state
+          }}
+          onSuccess={(order) => {
+            showToast?.(`Order tracking #${order?.orderNumber || order?.id || ""} created successfully!`, "success");
+            fetchLeadDetails();
+          }}
+          showToast={showToast}
+        />
+      )}
+
+      {/* Lost Reason Modal */}
+      {lostReasonModalOpen && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.6)",
+            backdropFilter: "blur(4px)",
+            zIndex: 1420,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+          onClick={() => !submittingLost && setLostReasonModalOpen(false)}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              padding: "24px",
+              width: "100%",
+              maxWidth: "480px",
+              boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "14px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div
+                  style={{
+                    width: "36px",
+                    height: "36px",
+                    borderRadius: "8px",
+                    backgroundColor: "#FEE2E2",
+                    color: "#DC2626",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center"
+                  }}
+                >
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>
+                    Mark Lead as Lost
+                  </h3>
+                  <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#64748B" }}>
+                    Please specify the reason for losing this lead
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLostReasonModalOpen(false)}
+                disabled={submittingLost}
+                style={{ background: "none", border: "none", color: "#94A3B8", cursor: "pointer" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ marginBottom: "14px" }}>
+              <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#374151", marginBottom: "6px" }}>
+                Lost Reason *
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                {LOST_REASON_OPTIONS.map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => setLostReasonChoice(reason)}
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: "6px",
+                      border: lostReasonChoice === reason ? "2px solid #DC2626" : "1px solid #CBD5E1",
+                      backgroundColor: lostReasonChoice === reason ? "#FEF2F2" : "#ffffff",
+                      color: lostReasonChoice === reason ? "#DC2626" : "#334155",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      textAlign: "left"
+                    }}
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {lostReasonChoice === "Other" && (
+              <div style={{ marginBottom: "14px" }}>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#374151", marginBottom: "4px" }}>
+                  Enter Lost Reason *
+                </label>
+                <input
+                  type="text"
+                  placeholder="Specify custom lost reason..."
+                  value={customLostReason}
+                  onChange={(e) => setCustomLostReason(e.target.value)}
+                  style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "12px" }}
+                />
+              </div>
+            )}
+
+            <div style={{ marginBottom: "16px" }}>
+              <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#374151", marginBottom: "4px" }}>
+                Additional Notes
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Any further details or context..."
+                value={lostNotes}
+                onChange={(e) => setLostNotes(e.target.value)}
+                style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "12px" }}
+              />
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                disabled={submittingLost}
+                onClick={() => setLostReasonModalOpen(false)}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  backgroundColor: "#ffffff",
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  color: "#475569",
+                  cursor: submittingLost ? "not-allowed" : "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submittingLost || (!lostReasonChoice || (lostReasonChoice === "Other" && !customLostReason.trim()))}
+                onClick={handleSaveLostReason}
+                style={{
+                  padding: "8px 18px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#DC2626",
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  color: "#ffffff",
+                  cursor: submittingLost ? "not-allowed" : "pointer"
+                }}
+              >
+                {submittingLost ? "Submitting..." : "Submit Lost Request"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.55)",
+            zIndex: 1350,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+          onClick={() => !deletingLead && setShowDeleteConfirm(false)}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "420px",
+              padding: "22px",
+              boxShadow: "0 20px 25px -5px rgba(0,0,0,0.2)"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 style={{ margin: "0 0 8px 0", fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>
+              Delete Lead?
+            </h4>
+            <p style={{ margin: "0 0 18px 0", fontSize: "13px", color: "#475569", lineHeight: 1.5 }}>
+              Are you sure you want to delete <strong>{lead?.title || lead?.contactName || "this lead"}</strong>? This action cannot be undone.
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                disabled={deletingLead}
+                onClick={() => setShowDeleteConfirm(false)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  backgroundColor: "#ffffff",
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  color: "#475569",
+                  cursor: deletingLead ? "not-allowed" : "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingLead}
+                onClick={handleDeleteLead}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#DC2626",
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  color: "#ffffff",
+                  cursor: deletingLead ? "not-allowed" : "pointer"
+                }}
+              >
+                {deletingLead ? "Deleting..." : "Delete Lead"}
               </button>
             </div>
           </div>

@@ -75,7 +75,7 @@ export default function MaterialOut() {
   // Current selected product stock info
   const selectedProductStock = useMemo(() => {
     if (!selectedProductId) return 0;
-    const stockItem = stocks.find((s) => s.product?.id === Number(selectedProductId));
+    const stockItem = stocks.find((s) => (s.product?.id === Number(selectedProductId)) || (s.productId === Number(selectedProductId)) || (s.id === Number(selectedProductId)));
     return stockItem ? stockItem.availableQuantity || 0 : 0;
   }, [selectedProductId, stocks]);
 

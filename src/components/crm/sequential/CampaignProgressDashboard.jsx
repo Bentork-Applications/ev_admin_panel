@@ -1,20 +1,5 @@
 import React, { useMemo } from "react";
-import {
-  Sparkles,
-  TrendingUp,
-  CheckCircle2,
-  Users,
-  Send,
-  Check,
-  AlertCircle,
-  Clock,
-  ArrowRight,
-  FileSpreadsheet,
-  Calendar,
-  Layers,
-  BarChart2,
-  Lock
-} from "lucide-react";
+import { Sparkles, Check, Calendar } from 'lucide-react';
 import {
   formatFollowUpDate,
   formatFollowUpTime

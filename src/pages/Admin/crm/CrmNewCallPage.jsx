@@ -5,18 +5,14 @@ import {
   Search,
   UserCheck,
   UserPlus,
+  User,
   Building,
   CheckCircle2,
-  Clock,
-  Calendar,
   ArrowRight,
   Check,
   RefreshCw,
   AlertCircle,
-  X,
   Mail,
-  Briefcase,
-  MapPin,
   Tag,
   Upload,
   FileSpreadsheet,
@@ -27,24 +23,32 @@ import {
   ChevronDown,
   ChevronUp,
   Save,
-  Bookmark,
-  Layers,
-  Globe,
-  Users,
   Edit3
-} from "lucide-react";
-import { crmService } from "../../../services/crmService";
+} from 'lucide-react';
+import { crmService, extractDuplicateError } from "../../../services/crmService";
 import { staffService } from "../../../services/staffService";
 import { Toast } from "../../../components/common/Toast";
 import { BulkUploadFeedbackModal } from "../../../components/crm/BulkUploadFeedbackModal";
 
 const PRODUCT_INTEREST_OPTIONS = [
-  "EV Battery Pack",
-  "BMS",
-  "Charging Solution",
-  "DC-DC Converter",
-  "Connectors",
-  "Custom Battery Module"
+  "EV Charger",
+  "AC Charger",
+  "DC Charger",
+  "Charging Station",
+  "Installation",
+  "AMC / Service",
+  "Software",
+  "Other"
+];
+
+const CRM_DESIGNATIONS = [
+  "Owner",
+  "Director",
+  "Manager",
+  "Purchase Manager",
+  "Procurement Head",
+  "Engineer",
+  "Other"
 ];
 
 const INDIAN_STATES = [
@@ -156,6 +160,14 @@ const isValidEmail = (email) => {
 
 export default function CrmNewCallPage() {
   const navigate = useNavigate();
+  const userRole = (localStorage.getItem("userRole") || "").toUpperCase();
+  const isAdmin = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
+  const currentUserName =
+    localStorage.getItem("userName") ||
+    localStorage.getItem("adminEmail") ||
+    localStorage.getItem("remembered_login_identifier") ||
+    (isAdmin ? "Administrator" : "Sales Executive");
+
   const [toast, setToast] = useState(null);
   const [searching, setSearching] = useState(false);
   const [searchDone, setSearchDone] = useState(false);
@@ -199,8 +211,9 @@ export default function CrmNewCallPage() {
   const [showAdditionalCompanyDetails, setShowAdditionalCompanyDetails] = useState(true);
   const [staffList, setStaffList] = useState([]);
 
-  // Validation errors
+  // Validation errors & duplicate 409 error state
   const [errors, setErrors] = useState({});
+  const [duplicateError, setDuplicateError] = useState(null);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -215,7 +228,8 @@ export default function CrmNewCallPage() {
     location: "Pune, Maharashtra",
     leadSource: "Phone Call",
     campaignName: "",
-    selectedProducts: ["EV Battery Pack", "BMS"],
+    selectedProducts: ["EV Charger"],
+    otherProductRequirement: "",
     // Additional Company Details (Optional)
     companyWebsite: "",
     gstin: "",
@@ -236,7 +250,7 @@ export default function CrmNewCallPage() {
     nextAction: "Send Quotation",
     followUpDate: new Date(Date.now() + 86400000 * 2).toISOString().split("T")[0],
     followUpTime: "15:00",
-    assignTo: "",
+    assignTo: isAdmin ? "" : currentUserName,
     priority: "Medium",
     createReminder: true
   });
@@ -403,6 +417,7 @@ export default function CrmNewCallPage() {
     }
 
     setSubmitting(true);
+    setDuplicateError(null);
     try {
       if (matchedContact) {
         // ==================== FLOW A: EXISTING CONTACT -> LOG ACTIVITY ====================
@@ -452,6 +467,49 @@ export default function CrmNewCallPage() {
         setShowSuccessModal(true);
       } else {
         // ==================== FLOW B: NEW LEAD -> COMBINED CALL & LEAD ====================
+        // Requirement 4: Duplicate Lead Validation before saving
+        const rawPhone = formData.phone.trim();
+        const cleanTenDigits = rawPhone.replace(/\D/g, "").slice(-10);
+        const rawEmail = (formData.email || "").trim().toLowerCase();
+
+        let duplicateFound = false;
+        try {
+          if (cleanTenDigits.length === 10) {
+            const phoneMatch = await crmService.searchLeadsByPhone(cleanTenDigits).catch(() => null);
+            const phoneList = Array.isArray(phoneMatch)
+              ? phoneMatch
+              : phoneMatch?.content || (phoneMatch?.id ? [phoneMatch] : []);
+            if (phoneList.length > 0) {
+              duplicateFound = true;
+            }
+          }
+          if (!duplicateFound && (cleanTenDigits.length === 10 || rawEmail)) {
+            const allLeads = await crmService.getAllLeads().catch(() => []);
+            const list = Array.isArray(allLeads) ? allLeads : allLeads?.content || [];
+            if (list.length > 0) {
+              const matched = list.find((l) => {
+                const lp = (l.contactPhone || l.phone || "").replace(/\D/g, "").slice(-10);
+                const le = (l.contactEmail || l.email || "").trim().toLowerCase();
+                return (cleanTenDigits.length === 10 && lp === cleanTenDigits) ||
+                       (rawEmail && le && le === rawEmail);
+              });
+              if (matched) duplicateFound = true;
+            }
+          }
+        } catch (dupErr) {
+          console.warn("Duplicate pre-check warning:", dupErr);
+        }
+
+        if (duplicateFound) {
+          showToast("Duplicate lead already exists. A lead with this mobile number/email already exists.", "error");
+          setErrors((prev) => ({
+            ...prev,
+            phone: "A lead with this mobile number/email already exists."
+          }));
+          setSubmitting(false);
+          return;
+        }
+
         const finalIndustry =
           formData.industry === "Other" ? (customIndustry.trim() || "Other") : formData.industry;
         const finalSource =
@@ -463,6 +521,14 @@ export default function CrmNewCallPage() {
           formData.estimatedValue && !isNaN(Number(formData.estimatedValue))
             ? parseFloat(formData.estimatedValue)
             : null;
+
+        // Requirement 9: Format product interests
+        const selected = formData.selectedProducts || [];
+        const finalProds = selected.filter((p) => p !== "Other");
+        if (selected.includes("Other") && formData.otherProductRequirement?.trim()) {
+          finalProds.push(formData.otherProductRequirement.trim());
+        }
+        const productsSummary = finalProds.join(", ") || "EV Charger Inquiry";
 
         // Enhanced notes combining discussion, campaign, solution info
         let enrichedNotes = formData.discussionSummary.trim();
@@ -490,9 +556,7 @@ export default function CrmNewCallPage() {
           companyType: formData.companySize && formData.companySize !== "Select" ? formData.companySize : "PRIVATE_LIMITED",
           city: finalCity,
           state: formData.state || "Maharashtra",
-          leadTitle: `${formData.requirementType} — ${
-            formData.selectedProducts.join(", ") || "EV Battery Inquiry"
-          }`,
+          leadTitle: `${formData.requirementType} — ${productsSummary}`,
           source: finalSource.toLowerCase().replace(/\s+/g, "_"),
           estimatedValue: parsedEstValue,
           callOutcome: formData.callOutcome,
@@ -550,7 +614,13 @@ export default function CrmNewCallPage() {
       }
     } catch (err) {
       console.error("Failed to save call/lead:", err);
-      showToast(err.message || "Failed to process call workflow", "error");
+      const dup = extractDuplicateError(err);
+      if (dup) {
+        setDuplicateError(dup);
+        showToast(dup.message, "warning");
+      } else {
+        showToast(err.message || "Failed to process call workflow", "error");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -1419,6 +1489,70 @@ export default function CrmNewCallPage() {
 
           {/* Main Form */}
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+            {/* Duplicate Lead HTTP 409 Warning Banner */}
+            {duplicateError && (
+              <div
+                style={{
+                  padding: "16px 20px",
+                  borderRadius: "12px",
+                  backgroundColor: "#FEF2F2",
+                  border: "1px solid #FECACA",
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "14px",
+                  boxShadow: "0 2px 4px rgba(220, 38, 38, 0.06)"
+                }}
+              >
+                <AlertTriangle size={22} color="#DC2626" style={{ marginTop: "2px", flexShrink: 0 }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: "14px", fontWeight: 700, color: "#991B1B" }}>
+                    Duplicate Lead Warning
+                  </div>
+                  <div style={{ fontSize: "13px", color: "#B91C1C", marginTop: "4px", lineHeight: 1.5 }}>
+                    {duplicateError.duplicateField === "mobile"
+                      ? "A lead with this mobile number already exists in the system."
+                      : duplicateError.duplicateField === "email"
+                      ? "A lead with this email address already exists in the system."
+                      : duplicateError.message}
+                    {duplicateError.existingLeadNumber && (
+                      <span style={{ fontWeight: 700, marginLeft: "6px" }}>
+                        (Lead #{duplicateError.existingLeadNumber})
+                      </span>
+                    )}
+                  </div>
+                  {duplicateError.existingLeadId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigate("/dashboard/crm/leads", {
+                          state: {
+                            selectedLeadId: duplicateError.existingLeadId,
+                            openLeadId: duplicateError.existingLeadId
+                          }
+                        });
+                      }}
+                      style={{
+                        marginTop: "10px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "6px 14px",
+                        borderRadius: "6px",
+                        backgroundColor: "#DC2626",
+                        color: "#ffffff",
+                        border: "none",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: "pointer"
+                      }}
+                    >
+                      View Existing Lead
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* ========================================================================= */}
             {/* STEP 2: CONTACT & COMPANY INFORMATION                                     */}
             {/* ========================================================================= */}
@@ -1608,15 +1742,41 @@ export default function CrmNewCallPage() {
                 {/* Designation / Role */}
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
-                    Designation / Role
+                    Designation / Role (Optional)
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Purchase Manager, CEO"
+                    list="new-call-designations"
+                    placeholder="e.g. Purchase Manager"
                     value={formData.designation}
                     onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
                     style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", boxSizing: "border-box", outline: "none" }}
                   />
+                  <datalist id="new-call-designations">
+                    {CRM_DESIGNATIONS.map((d) => (
+                      <option key={d} value={d} />
+                    ))}
+                  </datalist>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "4px" }}>
+                    {CRM_DESIGNATIONS.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, designation: d })}
+                        style={{
+                          padding: "2px 6px",
+                          fontSize: "10px",
+                          borderRadius: "4px",
+                          border: formData.designation === d ? "1px solid #2563EB" : "1px solid #CBD5E1",
+                          backgroundColor: formData.designation === d ? "#EFF6FF" : "#F8FAFC",
+                          color: formData.designation === d ? "#1D4ED8" : "#475569",
+                          cursor: "pointer"
+                        }}
+                      >
+                        {d}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Industry */}
@@ -1774,6 +1934,26 @@ export default function CrmNewCallPage() {
                       );
                     })}
                   </div>
+
+                  {formData.selectedProducts.includes("Other") && (
+                    <div style={{ marginTop: "8px" }}>
+                      <input
+                        type="text"
+                        placeholder="Please specify other requirement"
+                        value={formData.otherProductRequirement || ""}
+                        onChange={(e) => setFormData({ ...formData, otherProductRequirement: e.target.value })}
+                        style={{
+                          width: "100%",
+                          padding: "8px 12px",
+                          borderRadius: "8px",
+                          border: "1px solid #CBD5E1",
+                          fontSize: "13px",
+                          boxSizing: "border-box",
+                          outline: "none"
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2192,23 +2372,45 @@ export default function CrmNewCallPage() {
                   />
                 </div>
 
-                {/* Assigned Sales Executive * */}
+                {/* Assigned Sales Executive */}
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#334155", marginBottom: "6px" }}>
                     Assigned Sales Executive <span style={{ color: "#EF4444" }}>*</span>
                   </label>
-                  <select
-                    value={formData.assignTo}
-                    onChange={(e) => setFormData({ ...formData, assignTo: e.target.value })}
-                    style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff", boxSizing: "border-box" }}
-                  >
-                    <option value="">Select Sales Executive</option>
-                    {staffList.map((st) => (
-                      <option key={st.id} value={st.name || st.email}>
-                        {st.name ? `${st.name} (${st.email || "Staff"})` : st.email}
-                      </option>
-                    ))}
-                  </select>
+                  {isAdmin ? (
+                    <select
+                      value={formData.assignTo}
+                      onChange={(e) => setFormData({ ...formData, assignTo: e.target.value })}
+                      style={{ width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid #CBD5E1", fontSize: "13px", backgroundColor: "#fff", boxSizing: "border-box" }}
+                    >
+                      <option value="">Select Sales Executive</option>
+                      {staffList.map((st) => (
+                        <option key={st.id} value={st.name || st.email}>
+                          {st.name ? `${st.name} (${st.email || "Staff"})` : st.email}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div
+                      style={{
+                        width: "100%",
+                        padding: "9px 12px",
+                        borderRadius: "8px",
+                        border: "1px solid #CBD5E1",
+                        backgroundColor: "#F8FAFC",
+                        fontSize: "13px",
+                        color: "#1E293B",
+                        fontWeight: 600,
+                        boxSizing: "border-box",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px"
+                      }}
+                    >
+                      <User size={14} color="#64748B" />
+                      <span>{formData.assignTo || currentUserName}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Priority * */}

@@ -1,11 +1,19 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useEffect, useState, lazy, Suspense } from "react";
 import SplashScreen from "./components/common/SplashScreen";
+import { authService } from "./services/authService";
 
 // Lazy load pages
 const AdminLogin = lazy(() => import("./pages/Admin/login"));
 const AdminRegister = lazy(() => import("./pages/Admin/AdminRegister"));
 const Dashboard = lazy(() => import("./pages/Admin/Dashboard"));
+
+export const ProtectedRoute = ({ children }) => {
+  if (!authService.isAuthenticated()) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+};
 
 export default function App() {
   const [, setToken] = useState(localStorage.getItem("token"));
@@ -31,11 +39,19 @@ export default function App() {
 
             <Route
               path="/dashboard/*"
-              element={<Dashboard />}
+              element={
+                <ProtectedRoute>
+                  <Dashboard />
+                </ProtectedRoute>
+              }
             />
             <Route
               path="/crm/*"
-              element={<Dashboard />}
+              element={
+                <ProtectedRoute>
+                  <Dashboard />
+                </ProtectedRoute>
+              }
             />
           </Routes>
         </Suspense>

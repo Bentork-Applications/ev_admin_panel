@@ -4,9 +4,6 @@ import {
   Plus,
   RefreshCw,
   ShoppingCart,
-  DollarSign,
-  Clock,
-  CheckCircle2,
   AlertCircle,
   Search,
   ChevronLeft,
@@ -15,7 +12,7 @@ import {
   CreditCard,
   X,
   FileText
-} from "lucide-react";
+} from 'lucide-react';
 import { orderService } from "../../../services/orderService";
 import { crmService } from "../../../services/crmService";
 import { Toast } from "../../../components/common/Toast";
@@ -33,6 +30,8 @@ export default function CrmOrdersPaymentsPage() {
 
   // Selected Order for Detail/Payment Drawer & Payment Modal
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [paymentHistory, setPaymentHistory] = useState([]);
+  const [loadingPayments, setLoadingPayments] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [paymentPayload, setPaymentPayload] = useState({
@@ -77,32 +76,63 @@ export default function CrmOrdersPaymentsPage() {
     fetchOrders();
   }, [fetchOrders]);
 
-  // Compute metrics
-  const totalValue = useMemo(() => {
-    return orders.reduce((sum, o) => sum + (parseFloat(o.totalInvoiceAmount || o.totalAmount || o.totalPrice || 0) || 0), 0);
-  }, [orders]);
+  const fetchOrderPayments = useCallback(async (orderId) => {
+    if (!orderId) {
+      setPaymentHistory([]);
+      return;
+    }
+    setLoadingPayments(true);
+    try {
+      const history = await crmService.getOrderPayments(orderId);
+      setPaymentHistory(Array.isArray(history) ? history : []);
+    } catch {
+      setPaymentHistory([]);
+    } finally {
+      setLoadingPayments(false);
+    }
+  }, []);
 
-  const totalReceived = useMemo(() => {
-    return orders.reduce((sum, o) => sum + (parseFloat(o.receivedAmount || 0) || 0), 0);
-  }, [orders]);
+  useEffect(() => {
+    if (selectedOrder?.id) {
+      fetchOrderPayments(selectedOrder.id);
+    } else {
+      setPaymentHistory([]);
+    }
+  }, [selectedOrder?.id, fetchOrderPayments]);
 
-  const totalOutstanding = Math.max(0, totalValue - totalReceived);
+  // Compute metrics in a single pass
+  const { totalValue, totalOutstanding, overdueAmount } = useMemo(() => {
+    let totVal = 0;
+    let totRec = 0;
+    let overDue = 0;
+    const now = new Date();
 
-  const overdueAmount = useMemo(() => {
-    return orders.reduce((sum, o) => {
+    for (const o of orders) {
       const val = parseFloat(o.totalInvoiceAmount || o.totalAmount || o.totalPrice || 0) || 0;
       const rec = parseFloat(o.receivedAmount || 0) || 0;
       const out = Math.max(0, val - rec);
-      if (out > 0 && o.dueDate && new Date(o.dueDate) < new Date()) {
-        return sum + out;
+
+      totVal += val;
+      totRec += rec;
+      if (out > 0 && o.dueDate && new Date(o.dueDate) < now) {
+        overDue += out;
       }
-      return sum;
-    }, 0);
+    }
+
+    return {
+      totalValue: totVal,
+      totalReceived: totRec,
+      totalOutstanding: Math.max(0, totVal - totRec),
+      overdueAmount: overDue
+    };
   }, [orders]);
 
   const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filterByStatus = statusFilter !== "ALL";
+
     return orders.filter((o) => {
-      if (statusFilter !== "ALL") {
+      if (filterByStatus) {
         const val = parseFloat(o.totalInvoiceAmount || o.totalAmount || o.totalPrice || 0);
         const rec = parseFloat(o.receivedAmount || 0);
         const out = Math.max(0, val - rec);
@@ -112,8 +142,7 @@ export default function CrmOrdersPaymentsPage() {
         if (statusFilter === "DUE" && isPaid) return false;
       }
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (q) {
         const po = (o.piNumber || o.orderNumber || `PO-${o.id}`).toLowerCase();
         const cust = (o.customerName || o.companyName || "").toLowerCase();
         if (!po.includes(q) && !cust.includes(q)) return false;
@@ -184,6 +213,7 @@ export default function CrmOrdersPaymentsPage() {
           receivedAmount: (parseFloat(prev?.receivedAmount || 0) + amt)
         }));
       }
+      await fetchOrderPayments(selectedOrder.id);
       await fetchOrders();
     } catch (err) {
       console.error("Payment recording error:", err);
@@ -557,7 +587,7 @@ export default function CrmOrdersPaymentsPage() {
                           </button>
 
                           <button
-                            onClick={() => navigate("/dashboard/orders")}
+                            onClick={() => navigate(`/dashboard/orders?orderId=${o.id || o.orderNumber}`, { state: { orderId: o.id || o.orderNumber } })}
                             title="Open in Production & Logistics Tracking"
                             style={{
                               padding: "4px 8px",
@@ -770,6 +800,81 @@ export default function CrmOrdersPaymentsPage() {
                           <div style={{ width: `${100 - pct}%`, height: "100%", backgroundColor: pending > 0 ? "#FCA5A5" : "transparent" }} />
                         </div>
                       </div>
+                    </div>
+
+                    {/* Payment History Section */}
+                    <div
+                      style={{
+                        backgroundColor: "#ffffff",
+                        borderRadius: "12px",
+                        border: "1px solid #E2E8F0",
+                        padding: "14px 16px"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: "#0F172A" }}>
+                          Payment History
+                        </span>
+                        <span style={{ fontSize: "11px", color: "#64748B" }}>
+                          {paymentHistory.length} {paymentHistory.length === 1 ? "entry" : "entries"}
+                        </span>
+                      </div>
+                      {loadingPayments ? (
+                        <div style={{ fontSize: "12px", color: "#64748B", padding: "8px 0" }}>
+                          Loading payment history...
+                        </div>
+                      ) : paymentHistory.length === 0 ? (
+                        <div style={{ fontSize: "12px", color: "#94A3B8", padding: "6px 0" }}>
+                          No payments recorded yet.
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px", maxHeight: "180px", overflowY: "auto" }}>
+                          {paymentHistory.map((p, idx) => (
+                            <div
+                              key={p.id || idx}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "flex-start",
+                                padding: "8px 10px",
+                                borderRadius: "8px",
+                                backgroundColor: "#F8FAFC",
+                                border: "1px solid #E2E8F0",
+                                fontSize: "12px"
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontWeight: 700, color: "#16A34A" }}>
+                                  ₹{Number(p.amount || 0).toLocaleString("en-IN")}
+                                  {p.paymentMethod && (
+                                    <span style={{ marginLeft: "8px", fontSize: "11px", fontWeight: 600, color: "#1E40AF", backgroundColor: "#EFF6FF", padding: "1px 6px", borderRadius: "4px" }}>
+                                      {p.paymentMethod}
+                                    </span>
+                                  )}
+                                </div>
+                                {p.referenceNumber && (
+                                  <div style={{ color: "#475569", marginTop: "2px", fontSize: "11px" }}>
+                                    Ref: {p.referenceNumber}
+                                  </div>
+                                )}
+                                {p.notes && (
+                                  <div style={{ color: "#64748B", marginTop: "2px", fontSize: "11px" }}>
+                                    {p.notes}
+                                  </div>
+                                )}
+                              </div>
+                              <div style={{ textAlign: "right", fontSize: "11px", color: "#64748B" }}>
+                                {p.recordedAt && (
+                                  <div>{new Date(p.recordedAt).toLocaleDateString("en-IN")}</div>
+                                )}
+                                {p.recordedByAdminEmail && (
+                                  <div style={{ fontSize: "10.5px", color: "#94A3B8" }}>{p.recordedByAdminEmail}</div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Quick Action Button */}

@@ -4,13 +4,23 @@ import currentRoleIcon from "../../../assets/icons/staffediticon/currentrole.svg
 import reportIcon from "../../../assets/icons/staffediticon/report.svg";
 import systemSettingIcon from "../../../assets/icons/staffediticon/systemsetting.svg";
 import fullAccessIcon from "../../../assets/icons/staffediticon/fullaccess.svg";
+import { authService } from "../../../services/authService";
 
 const StaffEdit = ({ staff, onClose }) => {
   const [selectedRole, setSelectedRole] = useState(staff?.role || "Admin");
   const [loading, setLoading] = useState(false);
   const baseUrl = import.meta.env.VITE_API_URL;
+  const currentUser = authService.getCurrentUser();
+  const isSelf =
+    (currentUser?.id && staff?.id && String(currentUser.id) === String(staff.id)) ||
+    (currentUser?.email && staff?.email && currentUser.email.toLowerCase() === staff.email.toLowerCase());
+  const isSelfDemotion = isSelf && String(selectedRole || "").toUpperCase() !== "ADMIN";
 
   const handleSave = async () => {
+    if (isSelfDemotion) {
+      alert("You cannot demote your own ADMIN account.");
+      return;
+    }
     setLoading(true);
     const token = localStorage.getItem("token");
     try {
@@ -80,7 +90,8 @@ const StaffEdit = ({ staff, onClose }) => {
         <select
           value={selectedRole}
           onChange={(e) => setSelectedRole(e.target.value)}
-          style={{ width: "100%", padding: "12px", borderRadius: "10px", border: "1px solid #ddd", fontSize: "14px", outline: "none" }}
+          disabled={isSelf}
+          style={{ width: "100%", padding: "12px", borderRadius: "10px", border: "1px solid #ddd", fontSize: "14px", outline: "none", background: isSelf ? "#f5f5f5" : "#fff" }}
         >
           <option value="ADMIN">Administrator</option>
           <option value="ADMIN_STAFF">Admin Staff</option>
@@ -89,6 +100,11 @@ const StaffEdit = ({ staff, onClose }) => {
           <option value="SCM_ADMIN">SCM Admin</option>
           <option value="DEALER">Dealer</option>
         </select>
+        {isSelf && (
+          <p style={{ fontSize: "12px", color: "#dc2626", marginTop: "6px", marginBottom: 0 }}>
+            You cannot demote or change your own role.
+          </p>
+        )}
       </div>
 
       <div style={{ border: "1px solid #eee", borderRadius: "16px", padding: "20px", marginBottom: "24px" }}>

@@ -1,5 +1,15 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { X, FileText, Send, CheckCircle2, XCircle, Printer, Calendar, Building, DollarSign, ShoppingBag } from "lucide-react";
+import {
+  X,
+  FileText,
+  Send,
+  CheckCircle2,
+  XCircle,
+  Printer,
+  ShoppingBag,
+  Edit2,
+  Trash2
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 import { QuotationStatusBadge } from "./CrmBadge";
 
@@ -8,6 +18,7 @@ export const QuotationDetailModal = ({
   isOpen,
   onClose,
   onQuotationUpdated,
+  onEditQuotation,
   showToast
 }) => {
   const [quotation, setQuotation] = useState(null);
@@ -15,6 +26,8 @@ export const QuotationDetailModal = ({
   const [actionLoading, setActionLoading] = useState(false);
   const [showConvertModal, setShowConvertModal] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchQuotation = useCallback(async () => {
     if (!quotationId) return;
@@ -104,7 +117,28 @@ export const QuotationDetailModal = ({
     window.print();
   };
 
+  const handleDeleteQuotation = async () => {
+    if (!quotationId) return;
+    setDeleting(true);
+    try {
+      await crmService.deleteQuotation(quotationId);
+      showToast?.("Quotation deleted successfully", "success");
+      setShowDeleteConfirm(false);
+      onQuotationUpdated?.();
+      onClose?.();
+    } catch (err) {
+      const msg = err?.status === 409
+        ? (err?.message || "Accepted or order-linked quotations cannot be deleted.")
+        : (err?.message || "Failed to delete quotation");
+      showToast?.(msg, "error");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const status = (quotation?.status || "DRAFT").toUpperCase();
+  const canEditQuote = ["DRAFT", "SENT"].includes(status);
+  const isDeleteLocked = status === "ACCEPTED" || Boolean(quotation?.linkedOrderId);
   const items = Array.isArray(quotation?.items) ? quotation.items : [];
 
   return (
@@ -174,6 +208,52 @@ export const QuotationDetailModal = ({
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            {quotation && canEditQuote && onEditQuotation && (
+              <button
+                type="button"
+                onClick={() => onEditQuotation(quotation)}
+                style={{
+                  background: "#EFF6FF",
+                  border: "1px solid #BFDBFE",
+                  color: "#2563EB",
+                  cursor: "pointer",
+                  padding: "6px 10px",
+                  borderRadius: "6px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "4px"
+                }}
+              >
+                <Edit2 size={13} />
+                <span>Edit</span>
+              </button>
+            )}
+            {quotation && (
+              <button
+                type="button"
+                disabled={isDeleteLocked}
+                title={isDeleteLocked ? "Accepted or order-linked quotations cannot be deleted" : "Delete Quotation"}
+                onClick={() => !isDeleteLocked && setShowDeleteConfirm(true)}
+                style={{
+                  background: isDeleteLocked ? "#F3F4F6" : "#FEF2F2",
+                  border: `1px solid ${isDeleteLocked ? "#E5E7EB" : "#FECACA"}`,
+                  color: isDeleteLocked ? "#9CA3AF" : "#DC2626",
+                  cursor: isDeleteLocked ? "not-allowed" : "pointer",
+                  padding: "6px 10px",
+                  borderRadius: "6px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "4px"
+                }}
+              >
+                <Trash2 size={13} />
+                <span>Delete</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handlePrint}
@@ -588,6 +668,59 @@ export const QuotationDetailModal = ({
                     <span>Confirm Conversion</span>
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(15, 23, 42, 0.6)",
+            zIndex: 1350,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+          onClick={() => !deleting && setShowDeleteConfirm(false)}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "420px",
+              padding: "22px",
+              boxShadow: "0 20px 25px -5px rgba(0,0,0,0.2)"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 style={{ margin: "0 0 8px 0", fontSize: "16px", fontWeight: 700, color: "#0F172A" }}>
+              Delete Quotation?
+            </h4>
+            <p style={{ margin: "0 0 18px 0", fontSize: "13px", color: "#475569", lineHeight: 1.5 }}>
+              Are you sure you want to delete <strong>{quotation?.quoteNumber || `Quotation #${quotationId}`}</strong>? This action cannot be undone.
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setShowDeleteConfirm(false)}
+                style={{ padding: "8px 14px", borderRadius: "8px", border: "1px solid #CBD5E1", backgroundColor: "#fff", fontSize: "12.5px", fontWeight: 600, color: "#475569", cursor: "pointer" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDeleteQuotation}
+                style={{ padding: "8px 16px", borderRadius: "8px", border: "none", backgroundColor: "#DC2626", fontSize: "12.5px", fontWeight: 600, color: "#fff", cursor: "pointer" }}
+              >
+                {deleting ? "Deleting..." : "Delete Quotation"}
               </button>
             </div>
           </div>

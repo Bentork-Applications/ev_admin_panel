@@ -9,12 +9,8 @@ import {
   User,
   Building,
   AlertCircle,
-  MessageSquare,
-  Paperclip,
-  Sun,
-  UploadCloud,
-  Check
-} from "lucide-react";
+  Paperclip
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 import { staffService } from "../../services/staffService";
 import { safeDecodeJwt } from "../../utils/jwtUtils";

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, UserPlus, Phone, Mail, Building, Tag, AlertCircle } from "lucide-react";
+import { X, UserPlus, Phone, AlertCircle } from 'lucide-react';
 import { crmService } from "../../services/crmService";
 
 export const CreateContactModal = ({
@@ -7,9 +7,11 @@ export const CreateContactModal = ({
   onClose,
   companyId: propCompanyId,
   companyName: propCompanyName,
+  contactToEdit = null,
   onContactSaved,
   showToast
 }) => {
+  const isEditMode = Boolean(contactToEdit?.id);
   const [name, setName] = useState("");
   const [designation, setDesignation] = useState("");
   const [phone, setPhone] = useState("");
@@ -39,6 +41,22 @@ export const CreateContactModal = ({
       return;
     }
 
+    if (contactToEdit) {
+      setName(contactToEdit.name || contactToEdit.contactName || "");
+      setDesignation(contactToEdit.designation || "");
+      setPhone(contactToEdit.phone || "");
+      setEmail(contactToEdit.email || "");
+      setIsPrimary(Boolean(contactToEdit.isPrimary));
+      setSelectedCompanyId(
+        contactToEdit.companyId
+          ? String(contactToEdit.companyId)
+          : propCompanyId
+          ? String(propCompanyId)
+          : ""
+      );
+      setFormError(null);
+    }
+
     // Load companies list if companyId is not fixed
     if (!propCompanyId) {
       const loadCompanies = async () => {
@@ -54,7 +72,7 @@ export const CreateContactModal = ({
       };
       loadCompanies();
     }
-  }, [isOpen, propCompanyId]);
+  }, [isOpen, propCompanyId, contactToEdit]);
 
   if (!isOpen) return null;
 
@@ -95,13 +113,18 @@ export const CreateContactModal = ({
         isPrimary
       };
 
-      await crmService.createContact(payload);
-      showToast?.("Contact created successfully", "success");
+      if (isEditMode) {
+        await crmService.updateContact(contactToEdit.id, payload);
+        showToast?.("Contact updated successfully", "success");
+      } else {
+        await crmService.createContact(payload);
+        showToast?.("Contact created successfully", "success");
+      }
       onContactSaved?.();
       onClose();
     } catch (err) {
-      console.error("Error creating contact:", err);
-      const msg = err.message || "Failed to create contact";
+      console.error(isEditMode ? "Error updating contact:" : "Error creating contact:", err);
+      const msg = err.message || (isEditMode ? "Failed to update contact" : "Failed to create contact");
       setFormError(msg);
       showToast?.(msg, "error");
     } finally {
@@ -161,10 +184,14 @@ export const CreateContactModal = ({
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "#111827" }}>
-                Add Contact Person
+                {isEditMode ? "Edit Contact Person" : "Add Contact Person"}
               </h3>
               <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#6B7280" }}>
-                {propCompanyName ? `Linked to ${propCompanyName}` : "New contact entry"}
+                {isEditMode
+                  ? `Update details for ${contactToEdit?.name || "contact"}`
+                  : propCompanyName
+                  ? `Linked to ${propCompanyName}`
+                  : "New contact entry"}
               </p>
             </div>
           </div>
@@ -254,11 +281,12 @@ export const CreateContactModal = ({
 
           <div style={{ marginBottom: "14px" }}>
             <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#374151", marginBottom: "4px" }}>
-              Designation / Role
+              Designation / Role (Optional)
             </label>
             <input
               type="text"
-              placeholder="e.g. Chief Procurement Officer"
+              list="contact-modal-designations"
+              placeholder="e.g. Purchase Manager"
               value={designation}
               onChange={(e) => setDesignation(e.target.value)}
               style={{
@@ -270,6 +298,31 @@ export const CreateContactModal = ({
                 boxSizing: "border-box"
               }}
             />
+            <datalist id="contact-modal-designations">
+              {["Owner", "Director", "Manager", "Purchase Manager", "Procurement Head", "Engineer", "Other"].map((d) => (
+                <option key={d} value={d} />
+              ))}
+            </datalist>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "6px" }}>
+              {["Owner", "Director", "Manager", "Purchase Manager", "Procurement Head", "Engineer", "Other"].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDesignation(d)}
+                  style={{
+                    padding: "2px 7px",
+                    fontSize: "10.5px",
+                    borderRadius: "4px",
+                    border: designation === d ? "1px solid #10B981" : "1px solid #D1D5DB",
+                    backgroundColor: designation === d ? "#ECFDF5" : "#F9FAFB",
+                    color: designation === d ? "#065F46" : "#4B5563",
+                    cursor: "pointer"
+                  }}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "14px" }}>
@@ -359,7 +412,9 @@ export const CreateContactModal = ({
                 opacity: submitting ? 0.7 : 1
               }}
             >
-              {submitting ? "Adding..." : "Add Contact"}
+              {submitting
+                ? (isEditMode ? "Saving..." : "Adding...")
+                : (isEditMode ? "Save Changes" : "Add Contact")}
             </button>
           </div>
         </form>

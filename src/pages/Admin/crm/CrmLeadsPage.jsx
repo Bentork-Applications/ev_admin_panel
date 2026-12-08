@@ -9,9 +9,6 @@ import {
   Upload,
   UserCheck,
   Tag,
-  Eye,
-  CheckSquare,
-  Square,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -25,11 +22,9 @@ import {
   ArrowUp,
   ArrowDown,
   RotateCcw,
-  SlidersHorizontal,
-  Mail,
   Phone,
   MessageSquare
-} from "lucide-react";
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { staffService } from "../../../services/staffService";
 import { Toast } from "../../../components/common/Toast";
@@ -67,6 +62,11 @@ export default function CrmLeadsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
 
+  const userRole = (localStorage.getItem("userRole") || "").toUpperCase();
+  const isAdmin = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
+  // Pending Lost Review, Approve Lost, and Revoke Lost are restricted ONLY to Administrator (ADMIN)
+  const isReviewAdmin = isAdmin;
+
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -74,6 +74,27 @@ export default function CrmLeadsPage() {
 
   // Sub-view toggle
   const [activeSubView, setActiveSubView] = useState("all");
+
+  // Fallback to "all" if activeSubView is lost_review but user is not Administrator
+  useEffect(() => {
+    if (activeSubView === "lost_review" && !isReviewAdmin) {
+      setActiveSubView("all");
+    }
+  }, [activeSubView, isReviewAdmin]);
+
+  const effectiveSubViews = useMemo(() => {
+    const list = [
+      { id: "all", label: "All leads" },
+      { id: "my", label: "My leads" },
+      { id: "indiamart", label: "IndiaMART" },
+      { id: "unassigned", label: "Unassigned" },
+      { id: "duplicates", label: "Duplicates" }
+    ];
+    if (isReviewAdmin) {
+      list.push({ id: "lost_review", label: "Pending Lost Review" });
+    }
+    return list;
+  }, [isReviewAdmin]);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -100,6 +121,7 @@ export default function CrmLeadsPage() {
 
   // Selection
   const [selectedIds, setSelectedIds] = useState([]);
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   // Modals & Drawers
   const [selectedLeadId, setSelectedLeadId] = useState(null);
@@ -165,8 +187,17 @@ export default function CrmLeadsPage() {
     setLoading(true);
     setError(null);
     try {
+      let leadsDataPromise;
+      if (activeSubView === "lost_review") {
+        leadsDataPromise = crmService.getPendingLostLeads().catch(() => crmService.getAllLeads());
+      } else if (activeSubView === "my") {
+        leadsDataPromise = crmService.getMyLeads();
+      } else {
+        leadsDataPromise = crmService.getAllLeads();
+      }
+
       const [leadsData, companiesData, contactsData] = await Promise.all([
-        activeSubView === "my" ? crmService.getMyLeads() : crmService.getAllLeads(),
+        leadsDataPromise,
         crmService.getAllCompanies().catch(() => []),
         crmService.getAllContacts().catch(() => [])
       ]);
@@ -224,6 +255,8 @@ export default function CrmLeadsPage() {
           }
         });
         arr = arr.filter((l) => dupIds.has(l.id));
+      } else if (activeSubView === "lost_review") {
+        arr = arr.filter((l) => (l.lostApprovalStatus || "").toUpperCase() === "PENDING" || (l.status || "").toUpperCase() === "LOST" || l.lostStatus === "PENDING_APPROVAL" || (l.notes || "").includes("[Lost Reason:"));
       }
 
       setLeads(arr);
@@ -338,18 +371,64 @@ export default function CrmLeadsPage() {
     }
   };
 
-  // Dynamically derived filter options from real data
-  const sources = useMemo(() => ["ALL", ...new Set(leads.map((l) => l.source).filter(Boolean))], [leads]);
-  const statuses = useMemo(() => ["ALL", ...new Set(leads.map((l) => l.status).filter(Boolean))], [leads]);
-  const locations = useMemo(() => ["ALL", ...new Set(leads.map((l) => l.city).filter(Boolean))], [leads]);
-  const industries = useMemo(() => ["ALL", ...new Set(leads.map((l) => l.industry).filter(Boolean))], [leads]);
-  const owners = useMemo(() => ["ALL", ...new Set(leads.map((l) => l.ownerAdminName || l.assignedTo).filter(Boolean))], [leads]);
+  // Administration Lost Lead Review Handlers
+  const handleApproveLostLead = async (lead) => {
+    if (!isReviewAdmin) {
+      showToast("Access Denied: Only Administrator can approve lost leads.", "error");
+      return;
+    }
+    try {
+      await crmService.approveLeadLost(lead.id, { adminNotes: "Lost status approved by Administrator." });
+      await crmService.logActivity({
+        leadId: lead.id,
+        activityType: "note",
+        subject: "Lost Status Approved",
+        notes: "Lost status approved by Administrator."
+      });
+      showToast("Lost status approved successfully", "success");
+      fetchLeads();
+    } catch (err) {
+      showToast(err.message || "Failed to approve lost status", "error");
+    }
+  };
 
-  // Dynamically derive available years from lead createdAt
-  const availableYears = useMemo(() => {
+  const handleRejectLostLead = async (lead) => {
+    if (!isReviewAdmin) {
+      showToast("Access Denied: Only Administrator can revoke lost leads.", "error");
+      return;
+    }
+    try {
+      await crmService.revokeLeadLost(lead.id, { adminNotes: "Lost request revoked. Please rework this lead." });
+      await crmService.logActivity({
+        leadId: lead.id,
+        activityType: "note",
+        subject: "Lost Request Rejected",
+        notes: "Lost request rejected. Please rework this lead."
+      });
+      showToast("Lost request rejected. Please rework this lead.", "info");
+      fetchLeads();
+    } catch (err) {
+      showToast(err.message || "Failed to reject lost request", "error");
+    }
+  };
+
+  // Dynamically derived filter options and available years from real data in a single pass
+  const { sources, statuses, locations, industries, owners, availableYears } = useMemo(() => {
+    const srcSet = new Set();
+    const stSet = new Set();
+    const locSet = new Set();
+    const indSet = new Set();
+    const ownSet = new Set();
     const currentYear = new Date().getFullYear();
     const yearsSet = new Set([currentYear]);
+
     leads.forEach((l) => {
+      if (l.source) srcSet.add(l.source);
+      if (l.status) stSet.add(l.status);
+      if (l.city) locSet.add(l.city);
+      if (l.industry) indSet.add(l.industry);
+      const owner = l.ownerAdminName || l.assignedTo;
+      if (owner) ownSet.add(owner);
       if (l.createdAt) {
         const d = new Date(l.createdAt);
         if (!isNaN(d.getTime())) {
@@ -357,7 +436,15 @@ export default function CrmLeadsPage() {
         }
       }
     });
-    return Array.from(yearsSet).sort((a, b) => b - a);
+
+    return {
+      sources: ["ALL", ...srcSet],
+      statuses: ["ALL", ...stSet],
+      locations: ["ALL", ...locSet],
+      industries: ["ALL", ...indSet],
+      owners: ["ALL", ...ownSet],
+      availableYears: Array.from(yearsSet).sort((a, b) => b - a)
+    };
   }, [leads]);
 
   // Lead Summary Counts (5 Cards: Total, New Leads This Month, Pending, Converted, Lost)
@@ -483,45 +570,84 @@ export default function CrmLeadsPage() {
     customEndDate
   ]);
 
-  // Filtered Leads
+  // Filtered Leads with hoisted loop invariants
   const filteredLeads = useMemo(() => {
     const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    const curDate = now.getDate();
+
+    let startOfWeek = null;
+    let endOfWeek = null;
+    if (dateFilter === "THIS_WEEK") {
+      startOfWeek = new Date(now);
+      const day = now.getDay();
+      const diffToMonday = (day === 0 ? -6 : 1) - day;
+      startOfWeek.setDate(now.getDate() + diffToMonday);
+      startOfWeek.setHours(0, 0, 0, 0);
+
+      endOfWeek = new Date(startOfWeek);
+      endOfWeek.setDate(startOfWeek.getDate() + 6);
+      endOfWeek.setHours(23, 59, 59, 999);
+    }
+
+    let customStart = null;
+    let customEnd = null;
+    if (dateFilter === "CUSTOM") {
+      if (customStartDate) {
+        customStart = new Date(customStartDate);
+        customStart.setHours(0, 0, 0, 0);
+      }
+      if (customEndDate) {
+        customEnd = new Date(customEndDate);
+        customEnd.setHours(23, 59, 59, 999);
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const targetMonth = selectedMonth !== "ALL" ? parseInt(selectedMonth, 10) : null;
+    const targetYear = selectedYear !== "ALL" ? parseInt(selectedYear, 10) : null;
+    const upperSource = sourceFilter !== "ALL" ? sourceFilter.toUpperCase() : null;
+    const upperStatus = statusFilter !== "ALL" ? statusFilter.toUpperCase() : null;
+    const upperLoc = locationFilter !== "ALL" ? locationFilter.toUpperCase() : null;
+    const upperInd = industryFilter !== "ALL" ? industryFilter.toUpperCase() : null;
+    const upperOwner = ownerFilter !== "ALL" ? ownerFilter.toUpperCase() : null;
 
     return leads.filter((lead) => {
       // 1. Source Filter
-      if (sourceFilter !== "ALL" && (lead.source || "").toUpperCase() !== sourceFilter.toUpperCase()) {
+      if (upperSource && (lead.source || "").toUpperCase() !== upperSource) {
         return false;
       }
 
       // 2. Status Filter
-      if (statusFilter !== "ALL") {
+      if (upperStatus) {
         const leadStatusUpper = (lead.status || "").toUpperCase();
-        if (statusFilter.toUpperCase() === "PENDING") {
+        if (upperStatus === "PENDING") {
           const s = (lead.status || "").toLowerCase().trim();
           const isPendingLead =
             s === "pending" ||
             s === "nurture" ||
             (Boolean(lead.nextFollowUpDate) && s !== "converted" && s !== "lost");
           if (!isPendingLead) return false;
-        } else if (leadStatusUpper !== statusFilter.toUpperCase()) {
+        } else if (leadStatusUpper !== upperStatus) {
           return false;
         }
       }
 
       // 3. Location Filter
-      if (locationFilter !== "ALL" && (lead.city || "").toUpperCase() !== locationFilter.toUpperCase()) {
+      if (upperLoc && (lead.city || "").toUpperCase() !== upperLoc) {
         return false;
       }
 
       // 4. Industry Filter
-      if (industryFilter !== "ALL" && (lead.industry || "").toUpperCase() !== industryFilter.toUpperCase()) {
+      if (upperInd && (lead.industry || "").toUpperCase() !== upperInd) {
         return false;
       }
 
       // 5. Owner Filter
-      if (ownerFilter !== "ALL") {
-        const leadOwner = lead.ownerAdminName || lead.assignedTo || "";
-        if (leadOwner.toUpperCase() !== ownerFilter.toUpperCase()) return false;
+      if (upperOwner) {
+        const leadOwner = (lead.ownerAdminName || lead.assignedTo || "").toUpperCase();
+        if (leadOwner !== upperOwner) return false;
       }
 
       // 6. Follow-up Filter
@@ -534,8 +660,7 @@ export default function CrmLeadsPage() {
       }
 
       // 7. Search Query (name, phone, email, company)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (q) {
         const matchTitle = (lead.title || "").toLowerCase().includes(q);
         const matchName = (lead.contactName || "").toLowerCase().includes(q);
         const matchComp = (lead.companyName || "").toLowerCase().includes(q);
@@ -557,61 +682,43 @@ export default function CrmLeadsPage() {
 
         if (dateFilter === "TODAY") {
           if (
-            leadDate.getFullYear() !== now.getFullYear() ||
-            leadDate.getMonth() !== now.getMonth() ||
-            leadDate.getDate() !== now.getDate()
+            leadDate.getFullYear() !== curYear ||
+            leadDate.getMonth() !== curMonth ||
+            leadDate.getDate() !== curDate
           ) {
             return false;
           }
         } else if (dateFilter === "THIS_WEEK") {
-          const startOfWeek = new Date(now);
-          const day = now.getDay();
-          const diffToMonday = (day === 0 ? -6 : 1) - day;
-          startOfWeek.setDate(now.getDate() + diffToMonday);
-          startOfWeek.setHours(0, 0, 0, 0);
-
-          const endOfWeek = new Date(startOfWeek);
-          endOfWeek.setDate(startOfWeek.getDate() + 6);
-          endOfWeek.setHours(23, 59, 59, 999);
-
           if (leadDate < startOfWeek || leadDate > endOfWeek) return false;
         } else if (dateFilter === "THIS_MONTH") {
           if (
-            leadDate.getFullYear() !== now.getFullYear() ||
-            leadDate.getMonth() !== now.getMonth()
+            leadDate.getFullYear() !== curYear ||
+            leadDate.getMonth() !== curMonth
           ) {
             return false;
           }
         } else if (dateFilter === "THIS_YEAR") {
-          if (leadDate.getFullYear() !== now.getFullYear()) {
+          if (leadDate.getFullYear() !== curYear) {
             return false;
           }
         } else if (dateFilter === "CUSTOM") {
-          if (customStartDate) {
-            const start = new Date(customStartDate);
-            start.setHours(0, 0, 0, 0);
-            if (leadDate < start) return false;
-          }
-          if (customEndDate) {
-            const end = new Date(customEndDate);
-            end.setHours(23, 59, 59, 999);
-            if (leadDate > end) return false;
-          }
+          if (customStart && leadDate < customStart) return false;
+          if (customEnd && leadDate > customEnd) return false;
         }
       }
 
       // 9. Monthly Filter
-      if (selectedMonth !== "ALL") {
+      if (targetMonth !== null) {
         if (!isValidDate) return false;
-        if (leadDate.getMonth() !== parseInt(selectedMonth, 10)) {
+        if (leadDate.getMonth() !== targetMonth) {
           return false;
         }
       }
 
       // 10. Yearly Filter
-      if (selectedYear !== "ALL") {
+      if (targetYear !== null) {
         if (!isValidDate) return false;
-        if (leadDate.getFullYear() !== parseInt(selectedYear, 10)) {
+        if (leadDate.getFullYear() !== targetYear) {
           return false;
         }
       }
@@ -634,18 +741,18 @@ export default function CrmLeadsPage() {
     selectedYear
   ]);
 
-  // Sorted Leads
+  // Sorted Leads with fast timestamp comparisons
   const sortedLeads = useMemo(() => {
     return [...filteredLeads].sort((a, b) => {
       let comparison = 0;
 
       if (sortOption === "created_desc") {
-        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const timeA = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+        const timeB = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
         comparison = timeB - timeA;
       } else if (sortOption === "created_asc") {
-        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const timeA = a.createdAt ? Date.parse(a.createdAt) || 0 : 0;
+        const timeB = b.createdAt ? Date.parse(b.createdAt) || 0 : 0;
         comparison = timeA - timeB;
       } else if (sortOption === "name_asc") {
         const nameA = (a.contactName || a.title || "").toLowerCase();
@@ -878,7 +985,7 @@ export default function CrmLeadsPage() {
           </h1>
           {/* Subtabs text row */}
           <div style={{ display: "flex", gap: "8px", marginTop: "4px", fontSize: "13px", color: "#64748B", flexWrap: "wrap" }}>
-            {SUB_VIEWS.map((sv, idx) => (
+            {effectiveSubViews.map((sv, idx) => (
               <React.Fragment key={sv.id}>
                 <span
                   onClick={() => setActiveSubView(sv.id)}
@@ -891,7 +998,7 @@ export default function CrmLeadsPage() {
                 >
                   {sv.label}
                 </span>
-                {idx < SUB_VIEWS.length - 1 && <span>·</span>}
+                {idx < effectiveSubViews.length - 1 && <span>·</span>}
               </React.Fragment>
             ))}
           </div>
@@ -1225,16 +1332,18 @@ export default function CrmLeadsPage() {
             ))}
           </select>
 
-          <select
-            value={ownerFilter}
-            onChange={(e) => setOwnerFilter(e.target.value)}
-            style={{ padding: "8px 12px" }}
-          >
-            <option value="ALL">All Owners</option>
-            {owners.filter((o) => o !== "ALL").map((owner) => (
-              <option key={owner} value={owner}>{owner}</option>
-            ))}
-          </select>
+          {isAdmin && (
+            <select
+              value={ownerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+              style={{ padding: "8px 12px" }}
+            >
+              <option value="ALL">All Assigned Executives</option>
+              {owners.filter((o) => o !== "ALL").map((owner) => (
+                <option key={owner} value={owner}>{owner}</option>
+              ))}
+            </select>
+          )}
 
           <select
             value={locationFilter}
@@ -1308,31 +1417,33 @@ export default function CrmLeadsPage() {
           <span>Export {selectedIds.length > 0 ? `Selected (${selectedIds.length})` : "Filtered"} to CSV</span>
         </button>
 
-        <button
-          onClick={() => {
-            if (selectedIds.length === 0) {
-              showToast("Please select at least one lead to assign", "error");
-              return;
-            }
-            setShowBulkAssignModal(true);
-          }}
-          style={{
-            padding: "7px 14px",
-            borderRadius: "6px",
-            backgroundColor: selectedIds.length > 0 ? "#EFF6FF" : "#F8FAFC",
-            border: selectedIds.length > 0 ? "1px solid #93C5FD" : "1px solid #CBD5E1",
-            fontSize: "12.5px",
-            fontWeight: 600,
-            color: selectedIds.length > 0 ? "#1D4ED8" : "#64748B",
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: "6px"
-          }}
-        >
-          <UserCheck size={14} />
-          <span>Bulk Assign {selectedIds.length > 0 ? `(${selectedIds.length})` : ""}</span>
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => {
+              if (selectedIds.length === 0) {
+                showToast("Please select at least one lead to assign", "error");
+                return;
+              }
+              setShowBulkAssignModal(true);
+            }}
+            style={{
+              padding: "7px 14px",
+              borderRadius: "6px",
+              backgroundColor: selectedIds.length > 0 ? "#EFF6FF" : "#F8FAFC",
+              border: selectedIds.length > 0 ? "1px solid #93C5FD" : "1px solid #CBD5E1",
+              fontSize: "12.5px",
+              fontWeight: 600,
+              color: selectedIds.length > 0 ? "#1D4ED8" : "#64748B",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px"
+            }}
+          >
+            <UserCheck size={14} />
+            <span>Bulk Assign {selectedIds.length > 0 ? `(${selectedIds.length})` : ""}</span>
+          </button>
+        )}
 
         <button
           onClick={() => {
@@ -1473,7 +1584,7 @@ export default function CrmLeadsPage() {
                   </div>
                 </th>
                 <th style={{ padding: "12px 14px", fontWeight: 600 }}>NEXT FOLLOW-UP</th>
-                <th style={{ padding: "12px 14px", fontWeight: 600 }}>OWNER</th>
+                <th style={{ padding: "12px 14px", fontWeight: 600 }}>ASSIGNED SALES EXECUTIVE</th>
                 <th style={{ padding: "12px 14px", fontWeight: 600 }}>LOCATION</th>
                 <th
                   onClick={() => handleHeaderSort("created")}
@@ -1602,7 +1713,7 @@ export default function CrmLeadsPage() {
                       <td style={{ padding: "12px 14px" }}>
                         <input
                           type="checkbox"
-                          checked={selectedIds.includes(lead.id)}
+                          checked={selectedIdSet.has(lead.id)}
                           onChange={() => toggleSelectOne(lead.id)}
                           style={{ cursor: "pointer" }}
                         />
@@ -1723,7 +1834,7 @@ export default function CrmLeadsPage() {
                         )}
                       </td>
 
-                      {/* Owner */}
+                      {/* Assigned Sales Executive (Directly visible to both Admin and Sales) */}
                       <td style={{ padding: "12px 14px", color: "#334155" }}>
                         {lead.ownerAdminName || lead.assignedTo || "—"}
                       </td>
@@ -1747,6 +1858,46 @@ export default function CrmLeadsPage() {
                       {/* Actions */}
                       <td style={{ padding: "12px 14px", textAlign: "right", whiteSpace: "nowrap" }}>
                         <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          {/* Admin Lost Lead Quick Review Actions */}
+                          {isReviewAdmin && ((lead.lostApprovalStatus || "").toUpperCase() === "PENDING" || (lead.status || "").toUpperCase() === "LOST" || (lead.notes || "").includes("[Lost Reason:")) && (
+                            <div style={{ display: "inline-flex", gap: "4px" }}>
+                              {((lead.lostApprovalStatus || "").toUpperCase() === "PENDING" || ((lead.status || "").toUpperCase() === "LOST" && (lead.lostApprovalStatus || "").toUpperCase() !== "APPROVED")) && (
+                                <button
+                                  onClick={() => handleApproveLostLead(lead)}
+                                  title="Approve Lost status"
+                                  style={{
+                                    padding: "3px 7px",
+                                    borderRadius: "4px",
+                                    backgroundColor: "#FEE2E2",
+                                    color: "#DC2626",
+                                    border: "1px solid #FECACA",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  Approve Lost
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleRejectLostLead(lead)}
+                                title="Revoke Lost request and restore"
+                                style={{
+                                  padding: "3px 7px",
+                                  borderRadius: "4px",
+                                  backgroundColor: "#FEF3C7",
+                                  color: "#92400E",
+                                  border: "1px solid #FDE68A",
+                                  fontSize: "11px",
+                                  fontWeight: 600,
+                                  cursor: "pointer"
+                                }}
+                              >
+                                Reject / Rework
+                              </button>
+                            </div>
+                          )}
+
                           <button
                             onClick={() => setLeadToLogMessage(lead)}
                             title="Log message history for this lead"

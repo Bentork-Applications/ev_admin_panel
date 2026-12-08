@@ -189,7 +189,7 @@ export default function LeadRevenueTrendCard({
             <span>No lead or revenue trend data available</span>
           </div>
         ) : (
-          <ResponsiveContainer width="100%" height={270}>
+          <ResponsiveContainer width="100%" height={270} minWidth={0} minHeight={270}>
             <ComposedChart
               data={data}
               margin={{ top: 10, right: 10, left: -10, bottom: 0 }}

@@ -1,20 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
-  FileText,
   Plus,
   RefreshCw,
   Search,
-  Eye,
-  Send,
-  CheckCircle2,
-  XCircle,
-  Building,
-  DollarSign,
-  Calendar,
   ChevronLeft,
   ChevronRight,
   AlertCircle
-} from "lucide-react";
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { Toast } from "../../../components/common/Toast";
 import { QuotationBuilderModal } from "../../../components/crm/QuotationBuilderModal";
@@ -26,7 +18,8 @@ const TABS = [
   { id: "APPROVAL", label: "Approval" },
   { id: "SENT", label: "Sent" },
   { id: "NEGOTIATION", label: "Negotiation" },
-  { id: "ACCEPTED", label: "Accepted" }
+  { id: "ACCEPTED", label: "Accepted" },
+  { id: "REJECTED", label: "Rejected" }
 ];
 
 export default function CrmQuotationsPage() {
@@ -43,6 +36,7 @@ export default function CrmQuotationsPage() {
 
   // Modals
   const [showBuilderModal, setShowBuilderModal] = useState(false);
+  const [editingQuotation, setEditingQuotation] = useState(null);
   const [selectedQuoteId, setSelectedQuoteId] = useState(null);
 
   const showToast = useCallback((message, type = "success") => {
@@ -53,7 +47,10 @@ export default function CrmQuotationsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await crmService.getQuotationsPaged(currentPage - 1, pageSize);
+      const hasClientFilter = activeTab !== "ALL" || Boolean(searchQuery.trim());
+      const res = hasClientFilter
+        ? await crmService.getAllQuotations()
+        : await crmService.getQuotationsPaged(currentPage - 1, pageSize);
       if (res && Array.isArray(res.content)) {
         setQuotations(res.content);
         setTotalElements(res.totalElements ?? res.content.length);
@@ -88,31 +85,37 @@ export default function CrmQuotationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, pageSize, showToast]);
+  }, [currentPage, pageSize, activeTab, searchQuery, showToast]);
 
   useEffect(() => {
     fetchQuotations();
   }, [fetchQuotations]);
 
-  // Summary Metrics
+  // Summary Metrics calculated in a single pass
   const summaryMetrics = useMemo(() => {
-    const total = totalElements || quotations.length;
-    const accepted = quotations.filter((q) => (q.status || "").toUpperCase() === "ACCEPTED").length;
-    const pendingSent = quotations.filter((q) => {
+    let accepted = 0;
+    let pendingSent = 0;
+    let rejected = 0;
+
+    for (const q of quotations) {
       const s = (q.status || "").toUpperCase();
-      return s === "SENT" || s === "DRAFT" || s === "APPROVAL" || s === "NEGOTIATION";
-    }).length;
-    const rejected = quotations.filter((q) => (q.status || "").toUpperCase() === "REJECTED").length;
-    return { total, accepted, pendingSent, rejected };
+      if (s === "ACCEPTED") accepted++;
+      else if (s === "REJECTED") rejected++;
+      else if (s === "SENT" || s === "DRAFT" || s === "APPROVAL" || s === "NEGOTIATION") pendingSent++;
+    }
+
+    return { total: totalElements || quotations.length, accepted, pendingSent, rejected };
   }, [quotations, totalElements]);
 
   const filteredQuotes = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const filterByTab = activeTab !== "ALL";
+
     return quotations.filter((q) => {
-      if (activeTab !== "ALL" && (q.status || "").toUpperCase() !== activeTab) {
+      if (filterByTab && (q.status || "").toUpperCase() !== activeTab) {
         return false;
       }
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
+      if (query) {
         const matchQuoteNo = (q.quoteNumber || "").toLowerCase().includes(query);
         const matchComp = (q.companyName || "").toLowerCase().includes(query);
         const matchOpp = (q.opportunityTitle || "").toLowerCase().includes(query);
@@ -424,18 +427,18 @@ export default function CrmQuotationsPage() {
                               isAccepted
                                 ? "#DCFCE7"
                                 : (q.status || "").toUpperCase() === "SENT"
-                                ? "#DBEAFE"
-                                : (q.status || "").toUpperCase() === "REJECTED"
-                                ? "#FEE2E2"
-                                : "#FEF3C7",
+                                  ? "#DBEAFE"
+                                  : (q.status || "").toUpperCase() === "REJECTED"
+                                    ? "#FEE2E2"
+                                    : "#FEF3C7",
                             color:
                               isAccepted
                                 ? "#16A34A"
                                 : (q.status || "").toUpperCase() === "SENT"
-                                ? "#2563EB"
-                                : (q.status || "").toUpperCase() === "REJECTED"
-                                ? "#DC2626"
-                                : "#D97706"
+                                  ? "#2563EB"
+                                  : (q.status || "").toUpperCase() === "REJECTED"
+                                    ? "#DC2626"
+                                    : "#D97706"
                           }}
                         >
                           {q.status || "Draft"}
@@ -551,6 +554,11 @@ export default function CrmQuotationsPage() {
           isOpen={!!selectedQuoteId}
           onClose={() => setSelectedQuoteId(null)}
           quotationId={selectedQuoteId}
+          onEditQuotation={(quote) => {
+            setSelectedQuoteId(null);
+            setEditingQuotation(quote);
+            setShowBuilderModal(true);
+          }}
           onQuotationUpdated={() => {
             fetchQuotations();
           }}
@@ -566,11 +574,15 @@ export default function CrmQuotationsPage() {
       {showBuilderModal && (
         <QuotationBuilderModal
           isOpen={showBuilderModal}
-          onClose={() => setShowBuilderModal(false)}
+          quotationToEdit={editingQuotation}
+          onClose={() => {
+            setShowBuilderModal(false);
+            setEditingQuotation(null);
+          }}
           onQuotationCreated={() => {
             fetchQuotations();
             setShowBuilderModal(false);
-            showToast("Quotation created successfully", "success");
+            setEditingQuotation(null);
           }}
           showToast={showToast}
         />

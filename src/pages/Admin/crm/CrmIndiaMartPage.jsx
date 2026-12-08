@@ -1,17 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   RefreshCw,
-  CheckCircle2,
   Search,
-  Filter,
-  ShieldCheck,
-  Clock,
-  Settings,
   ChevronLeft,
   ChevronRight,
-  AlertCircle,
-  Info
-} from "lucide-react";
+  AlertCircle
+} from 'lucide-react';
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
 import { LeadDetailDrawer } from "../../../components/crm/LeadDetailDrawer";

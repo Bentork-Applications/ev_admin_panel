@@ -6,11 +6,11 @@ export const staffService = {
   },
 
   updateStaffRole: async (staffId, newRole) => {
-    return await apiClient.put("/admin/user-role", { staffId, newRole });
+    return await apiClient.put("/admin/update-role", { adminId: staffId, role: newRole });
   },
 
   registerStaff: async (staffData) => {
-    return await apiClient.post("/admin/register", staffData);
+    return await apiClient.post("/admin/signup", staffData);
   },
 
   getStaffCount: async () => {

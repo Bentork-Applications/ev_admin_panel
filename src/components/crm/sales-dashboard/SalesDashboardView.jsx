@@ -47,6 +47,8 @@ export default function SalesDashboardView() {
   const [rawOverdue, setRawOverdue] = useState([]);
   const [rawStaff, setRawStaff] = useState([]);
   const [rawProducts, setRawProducts] = useState([]);
+  const [rawTarget, setRawTarget] = useState(null);
+  const [rawTrend, setRawTrend] = useState(null);
 
   // Top Filters
   const [dateRangePreset, setDateRangePreset] = useState("All Time");
@@ -102,7 +104,7 @@ export default function SalesDashboardView() {
 
     try {
 
-      const [kpiRes, leadsRes, overdueRes, oppsRes, ordersRes, staffRes, prodsRes] =
+      const [kpiRes, leadsRes, overdueRes, oppsRes, ordersRes, staffRes, prodsRes, targetRes, trendRes] =
         await Promise.all([
           crmService.getDashboardKPIs().catch(() => ({})),
           isSuperAdmin
@@ -114,10 +116,14 @@ export default function SalesDashboardView() {
             ? orderService.adminGetAllOrders().catch(() => orderService.salesGetMyOrders().catch(() => []))
             : orderService.salesGetMyOrders().catch(() => []),
           staffService.getAllStaff().catch(() => []),
-          productService.getActiveProducts().catch(() => [])
+          productService.getActiveProducts().catch(() => []),
+          crmService.getCurrentSalesTarget().catch(() => null),
+          crmService.getLeadRevenueTrend("monthly").catch(() => null)
         ]);
 
       setRawKpis(kpiRes || {});
+      setRawTarget(targetRes || null);
+      setRawTrend(trendRes || null);
       setRawLeads(Array.isArray(leadsRes) ? leadsRes : []);
       setRawOverdue(Array.isArray(overdueRes) ? overdueRes : []);
       setRawOpportunities(Array.isArray(oppsRes) ? oppsRes : []);
@@ -217,105 +223,111 @@ export default function SalesDashboardView() {
   }, [rawLeads, rawOrders, selectedState]);
 
   const availableExecutives = useMemo(() => {
-    const list = [];
+    const set = new Set();
     rawStaff.forEach((s) => {
       const name = s.name || s.fullName || s.username || s.email;
-      if (name && !list.includes(name)) list.push(name);
+      if (name) set.add(name);
     });
     rawLeads.forEach((l) => {
       const name = l.assignedAdminName || l.assignedToName;
-      if (name && !list.includes(name)) list.push(name);
+      if (name) set.add(name);
     });
     rawOrders.forEach((o) => {
       const name = o.salesAdminName;
-      if (name && !list.includes(name)) list.push(name);
+      if (name) set.add(name);
     });
-    return list.sort();
+    return Array.from(set).sort();
   }, [rawStaff, rawLeads, rawOrders]);
-
-  // Helper to check if a date string falls inside the chosen preset
-  const isDateInPreset = useCallback((dateStr, preset) => {
-    if (!preset || preset === "All Time") return true;
-    if (!dateStr) return false;
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return true;
-
-    const now = new Date();
-    if (preset === "Today") {
-      return (
-        d.getFullYear() === now.getFullYear() &&
-        d.getMonth() === now.getMonth() &&
-        d.getDate() === now.getDate()
-      );
-    }
-    if (preset === "This Week") {
-      const startOfWeek = new Date(now);
-      startOfWeek.setDate(now.getDate() - now.getDay());
-      startOfWeek.setHours(0, 0, 0, 0);
-      return d >= startOfWeek && d <= now;
-    }
-    if (preset === "This Month") {
-      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
-    }
-    if (preset === "Last Month") {
-      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59);
-      return d >= lastMonthStart && d <= lastMonthEnd;
-    }
-    if (preset === "This Year") {
-      return d.getFullYear() === now.getFullYear();
-    }
-    return true;
-  }, []);
 
   // Filter leads and orders dynamically according to top filters
   const filteredData = useMemo(() => {
-    let leads = [...rawLeads];
-    let orders = [...rawOrders];
-    let opps = [...rawOpportunities];
+    const isAllTime = !dateRangePreset || dateRangePreset === "All Time";
+    const now = isAllTime ? null : new Date();
+    const curYear = now ? now.getFullYear() : 0;
+    const curMonth = now ? now.getMonth() : 0;
+    const curDate = now ? now.getDate() : 0;
 
-    // 1. Date filter
-    if (dateRangePreset !== "All Time") {
-      leads = leads.filter((l) => isDateInPreset(l.createdAt || l.createdDate, dateRangePreset));
-      orders = orders.filter((o) => isDateInPreset(o.createdAt || o.createdDate || o.orderDate, dateRangePreset));
-      opps = opps.filter((o) => isDateInPreset(o.createdAt || o.createdDate, dateRangePreset));
+    let weekStart = null;
+    if (dateRangePreset === "This Week" && now) {
+      weekStart = new Date(now);
+      weekStart.setDate(curDate - now.getDay());
+      weekStart.setHours(0, 0, 0, 0);
     }
 
-    // 2. State filter
-    if (selectedState !== "All States") {
-      leads = leads.filter((l) => (l.state || "").toLowerCase() === selectedState.toLowerCase());
-      orders = orders.filter((o) => ((o.state || o.shippingState || "").toLowerCase()) === selectedState.toLowerCase());
+    let lastMonthStart = null;
+    let lastMonthEnd = null;
+    if (dateRangePreset === "Last Month" && now) {
+      lastMonthStart = new Date(curYear, curMonth - 1, 1);
+      lastMonthEnd = new Date(curYear, curMonth, 0, 23, 59, 59);
     }
 
-    // 3. City filter
-    if (selectedCity !== "All Cities") {
-      leads = leads.filter((l) => (l.city || "").toLowerCase() === selectedCity.toLowerCase());
-      orders = orders.filter((o) => ((o.city || o.shippingCity || "").toLowerCase()) === selectedCity.toLowerCase());
-    }
+    const checkDate = (dateStr) => {
+      if (isAllTime) return true;
+      if (!dateStr) return false;
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return true;
 
-    // 4. Product filter
-    if (selectedProduct !== "All Products") {
-      orders = orders.filter((o) => {
-        const itemMatch = Array.isArray(o.items) && o.items.some((item) => (item.productName || item.name || "").toLowerCase().includes(selectedProduct.toLowerCase()));
-        const nameMatch = (o.productName || o.product || "").toLowerCase().includes(selectedProduct.toLowerCase());
-        return itemMatch || nameMatch;
-      });
-    }
+      if (dateRangePreset === "Today") {
+        return d.getFullYear() === curYear && d.getMonth() === curMonth && d.getDate() === curDate;
+      }
+      if (dateRangePreset === "This Week") {
+        return d >= weekStart && d <= now;
+      }
+      if (dateRangePreset === "This Month") {
+        return d.getFullYear() === curYear && d.getMonth() === curMonth;
+      }
+      if (dateRangePreset === "Last Month") {
+        return d >= lastMonthStart && d <= lastMonthEnd;
+      }
+      if (dateRangePreset === "This Year") {
+        return d.getFullYear() === curYear;
+      }
+      return true;
+    };
 
-    // 5. Executive filter
-    if (selectedExecutive !== "All Sales Executives") {
-      leads = leads.filter((l) => {
+    const isAllStates = selectedState === "All States";
+    const selStateLower = isAllStates ? "" : selectedState.toLowerCase();
+
+    const isAllCities = selectedCity === "All Cities";
+    const selCityLower = isAllCities ? "" : selectedCity.toLowerCase();
+
+    const isAllProducts = selectedProduct === "All Products";
+    const selProdLower = isAllProducts ? "" : selectedProduct.toLowerCase();
+
+    const isAllExecutives = selectedExecutive === "All Sales Executives";
+    const selExecLower = isAllExecutives ? "" : selectedExecutive.toLowerCase();
+
+    const leads = rawLeads.filter((l) => {
+      if (!checkDate(l.createdAt || l.createdDate)) return false;
+      if (!isAllStates && (l.state || "").toLowerCase() !== selStateLower) return false;
+      if (!isAllCities && (l.city || "").toLowerCase() !== selCityLower) return false;
+      if (!isAllExecutives) {
         const exec = l.assignedAdminName || l.assignedToName || l.assignedAdminEmail || "";
-        return exec.toLowerCase().includes(selectedExecutive.toLowerCase());
-      });
-      orders = orders.filter((o) => {
+        if (!exec.toLowerCase().includes(selExecLower)) return false;
+      }
+      return true;
+    });
+
+    const orders = rawOrders.filter((o) => {
+      if (!checkDate(o.createdAt || o.createdDate || o.orderDate)) return false;
+      if (!isAllStates && ((o.state || o.shippingState || "").toLowerCase()) !== selStateLower) return false;
+      if (!isAllCities && ((o.city || o.shippingCity || "").toLowerCase()) !== selCityLower) return false;
+      if (!isAllProducts) {
+        const itemMatch = Array.isArray(o.items) && o.items.some((item) => (item.productName || item.name || "").toLowerCase().includes(selProdLower));
+        const nameMatch = (o.productName || o.product || "").toLowerCase().includes(selProdLower);
+        if (!itemMatch && !nameMatch) return false;
+      }
+      if (!isAllExecutives) {
         const creator = o.createdByAdminEmail || o.salesAdminName || o.assignedStaff || "";
-        return creator.toLowerCase().includes(selectedExecutive.toLowerCase());
-      });
-    }
+        if (!creator.toLowerCase().includes(selExecLower)) return false;
+      }
+      return true;
+    });
+
+    const opps = isAllTime ? rawOpportunities : rawOpportunities.filter((o) => checkDate(o.createdAt || o.createdDate));
 
     return { leads, orders, opps };
-  }, [rawLeads, rawOrders, rawOpportunities, dateRangePreset, selectedState, selectedCity, selectedProduct, selectedExecutive, isDateInPreset]);
+  }, [rawLeads, rawOrders, rawOpportunities, dateRangePreset, selectedState, selectedCity, selectedProduct, selectedExecutive]);
 
   // ==================== 1. KPI CARDS COMPUTATION ====================
   const kpiMetrics = useMemo(() => {
@@ -361,8 +373,15 @@ export default function SalesDashboardView() {
       return `₹${Math.round(val).toLocaleString("en-IN")}`;
     };
 
-    // 6. Target Achievement: Check live backend field strictly. Do not use hardcoded benchmarks!
-    const backendTarget = rawKpis?.targetRevenue || rawKpis?.monthlyTarget || rawKpis?.target;
+    // 6. Target Achievement: Check live backend KPI or /crm/targets/current. Do not use hardcoded benchmarks!
+    const backendTarget =
+      rawKpis?.targetRevenue ||
+      rawKpis?.monthlyTarget ||
+      rawKpis?.target ||
+      rawTarget?.targetRevenue ||
+      rawTarget?.targetAmount ||
+      rawTarget?.monthlyTarget ||
+      rawTarget?.amount;
     let targetAchievementPct = null;
     let targetFormatted = "Target not configured";
 
@@ -382,7 +401,7 @@ export default function SalesDashboardView() {
       targetAchievementPct,
       targetFormatted
     };
-  }, [filteredData, rawOverdue, rawKpis]);
+  }, [filteredData, rawOverdue, rawKpis, rawTarget]);
 
   // ==================== 2. LEAD & REVENUE TREND CHART DATA ====================
   const trendChartData = useMemo(() => {
@@ -392,17 +411,20 @@ export default function SalesDashboardView() {
       // Last 10 days bucket
       const days = [];
       const now = new Date();
+      const daysMap = new Map();
       for (let i = 9; i >= 0; i--) {
         const d = new Date(now);
         d.setDate(now.getDate() - i);
         const dayLabel = `${d.getDate()} ${d.toLocaleString("default", { month: "short" })}`;
         const dateIso = d.toISOString().split("T")[0];
-        days.push({ label: dayLabel, dateIso, leads: 0, wonDeals: 0, revenue: 0 });
+        const item = { label: dayLabel, dateIso, leads: 0, wonDeals: 0, revenue: 0 };
+        days.push(item);
+        daysMap.set(dateIso, item);
       }
 
       leads.forEach((l) => {
         const dStr = (l.createdAt || l.createdDate || "").split("T")[0];
-        const match = days.find((x) => x.dateIso === dStr);
+        const match = daysMap.get(dStr);
         if (match) {
           match.leads += 1;
           const st = String(l.status || "").toUpperCase();
@@ -412,7 +434,7 @@ export default function SalesDashboardView() {
 
       orders.forEach((o) => {
         const dStr = (o.createdAt || o.createdDate || "").split("T")[0];
-        const match = days.find((x) => x.dateIso === dStr);
+        const match = daysMap.get(dStr);
         if (match) {
           match.revenue += parseFloat(o.totalInvoiceAmount || o.totalAmount || 0) || 0;
         }
@@ -459,7 +481,23 @@ export default function SalesDashboardView() {
       return weeks;
     }
 
-    // Monthly bucket (Default)
+    // Monthly bucket (Use backend /crm/analytics/lead-revenue-trend when unfiltered, else compute from filtered data)
+    if (
+      selectedState === "All States" &&
+      selectedCity === "All Cities" &&
+      selectedProduct === "All Products" &&
+      selectedExecutive === "All Sales Executives" &&
+      Array.isArray(rawTrend?.trendPoints) &&
+      rawTrend.trendPoints.length > 0
+    ) {
+      return rawTrend.trendPoints.map((pt) => ({
+        label: pt.monthName ? pt.monthName.slice(0, 3) : (pt.periodLabel || pt.period || ""),
+        leads: Number(pt.totalLeads) || 0,
+        wonDeals: Number(pt.wonDeals) || 0,
+        revenue: Number(pt.totalRevenue) || 0
+      }));
+    }
+
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const map = {};
     months.forEach((m) => {
@@ -469,7 +507,7 @@ export default function SalesDashboardView() {
     leads.forEach((l) => {
       const d = l.createdAt ? new Date(l.createdAt) : null;
       if (d) {
-        const m = d.toLocaleString("default", { month: "short" });
+        const m = months[d.getMonth()];
         if (map[m]) {
           map[m].leads += 1;
           const st = String(l.status || "").toUpperCase();
@@ -483,7 +521,7 @@ export default function SalesDashboardView() {
     orders.forEach((o) => {
       const d = o.createdAt ? new Date(o.createdAt) : null;
       if (d) {
-        const m = d.toLocaleString("default", { month: "short" });
+        const m = months[d.getMonth()];
         if (map[m]) {
           const amt = parseFloat(o.totalInvoiceAmount || o.totalAmount || 0) || 0;
           map[m].revenue += amt;
@@ -492,7 +530,7 @@ export default function SalesDashboardView() {
     });
 
     return months.slice(0, 10).map((m) => map[m]);
-  }, [filteredData, trendGranularity]);
+  }, [filteredData, trendGranularity, rawTrend, selectedState, selectedCity, selectedProduct, selectedExecutive]);
 
   // ==================== 3. SALES PIPELINE FUNNEL DATA ====================
   const funnelStages = useMemo(() => {

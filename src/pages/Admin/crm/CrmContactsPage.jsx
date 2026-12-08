@@ -4,12 +4,13 @@ import {
   Search,
   Plus,
   Phone,
-  Mail,
   Building,
   RefreshCw,
   PhoneCall,
-  CheckCircle2
-} from "lucide-react";
+  Edit2,
+  Trash2,
+  AlertTriangle
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { Toast } from "../../../components/common/Toast";
 import { CreateContactModal } from "../../../components/crm/CreateContactModal";
@@ -25,6 +26,9 @@ export default function CrmContactsPage() {
 
   // Modals & Drawers
   const [showCreateContactModal, setShowCreateContactModal] = useState(false);
+  const [contactToEdit, setContactToEdit] = useState(null);
+  const [contactToDelete, setContactToDelete] = useState(null);
+  const [deletingContact, setDeletingContact] = useState(false);
   const [showNewCallDrawer, setShowNewCallDrawer] = useState(false);
 
   const showToast = useCallback((message, type = "success") => {
@@ -65,6 +69,22 @@ export default function CrmContactsPage() {
   useEffect(() => {
     fetchContacts();
   }, [fetchContacts]);
+
+  const handleConfirmDeleteContact = async () => {
+    if (!contactToDelete?.id) return;
+    setDeletingContact(true);
+    try {
+      await crmService.deleteContact(contactToDelete.id);
+      showToast(`Contact "${contactToDelete.name}" deleted successfully`, "success");
+      setContactToDelete(null);
+      await fetchContacts();
+    } catch (err) {
+      console.error("Failed to delete contact:", err);
+      showToast(err.message || "Failed to delete contact", "error");
+    } finally {
+      setDeletingContact(false);
+    }
+  };
 
   const filteredContacts = useMemo(() => {
     if (!searchQuery.trim()) return contacts;
@@ -338,25 +358,73 @@ export default function CrmContactsPage() {
                     </td>
 
                     <td style={{ padding: "12px 16px", textAlign: "right" }}>
-                      <button
-                        onClick={() => setShowNewCallDrawer(true)}
-                        style={{
-                          padding: "5px 12px",
-                          borderRadius: "6px",
-                          backgroundColor: "#ECFDF5",
-                          color: "#065F46",
-                          border: "1px solid #A7F3D0",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px"
-                        }}
-                      >
-                        <PhoneCall size={12} />
-                        <span>Call</span>
-                      </button>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContactToEdit(ct);
+                            setShowCreateContactModal(true);
+                          }}
+                          title="Edit Contact"
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "6px",
+                            backgroundColor: "#EFF6FF",
+                            color: "#2563EB",
+                            border: "1px solid #BFDBFE",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px"
+                          }}
+                        >
+                          <Edit2 size={12} />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setContactToDelete(ct)}
+                          title="Delete Contact"
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "6px",
+                            backgroundColor: "#FEF2F2",
+                            color: "#DC2626",
+                            border: "1px solid #FECACA",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px"
+                          }}
+                        >
+                          <Trash2 size={12} />
+                          <span>Delete</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowNewCallDrawer(true)}
+                          style={{
+                            padding: "5px 12px",
+                            borderRadius: "6px",
+                            backgroundColor: "#ECFDF5",
+                            color: "#065F46",
+                            border: "1px solid #A7F3D0",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px"
+                          }}
+                        >
+                          <PhoneCall size={12} />
+                          <span>Call</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -370,11 +438,92 @@ export default function CrmContactsPage() {
       {showCreateContactModal && (
         <CreateContactModal
           isOpen={showCreateContactModal}
-          onClose={() => setShowCreateContactModal(false)}
-          companyId={selectedCompanyId || null}
+          onClose={() => {
+            setShowCreateContactModal(false);
+            setContactToEdit(null);
+          }}
+          companyId={contactToEdit ? contactToEdit.companyId : (selectedCompanyId || null)}
+          contactToEdit={contactToEdit}
           onContactSaved={fetchContacts}
           showToast={showToast}
         />
+      )}
+
+      {/* Delete Contact Confirmation Modal */}
+      {contactToDelete && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0, 0, 0, 0.5)",
+            backdropFilter: "blur(3px)",
+            zIndex: 1200,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+          onClick={() => !deletingContact && setContactToDelete(null)}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "420px",
+              padding: "24px",
+              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.2)"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px", color: "#DC2626" }}>
+              <AlertTriangle size={24} />
+              <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "#0F172A" }}>
+                Delete Contact?
+              </h3>
+            </div>
+            <p style={{ fontSize: "13.5px", color: "#475569", margin: "0 0 16px 0", lineHeight: 1.5 }}>
+              Are you sure you want to delete <strong>"{contactToDelete.name}"</strong>? This action cannot be undone.
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setContactToDelete(null)}
+                disabled={deletingContact}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  backgroundColor: "#ffffff",
+                  color: "#374151",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteContact}
+                disabled={deletingContact}
+                style={{
+                  padding: "8px 18px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#DC2626",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deletingContact ? "not-allowed" : "pointer",
+                  opacity: deletingContact ? 0.7 : 1
+                }}
+              >
+                {deletingContact ? "Deleting..." : "Yes, Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {showNewCallDrawer && (

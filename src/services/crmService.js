@@ -1,6 +1,45 @@
 import { apiClient } from "./apiClient";
 
 /**
+ * Safely parses API error responses to detect duplicate lead (HTTP 409) conditions.
+ * Extracts duplicateField, existingLeadId, existingLeadNumber, and a user-friendly message.
+ */
+export const extractDuplicateError = (error) => {
+  if (!error) return null;
+  const data = error.details || error.response?.data || (typeof error === "object" ? error : null);
+  const status = error.status || error.response?.status || data?.status;
+
+  if (status === 409 || data?.duplicateField || (data?.message && /already exists|duplicate/i.test(data.message))) {
+    const rawMsg = (data?.message || error.message || "").toString();
+    const duplicateField =
+      data?.duplicateField ||
+      (/mobile|phone/i.test(rawMsg) ? "mobile" : /email/i.test(rawMsg) ? "email" : "");
+    const existingLeadId = data?.existingLeadId || data?.leadId || null;
+    const existingLeadNumber = data?.existingLeadNumber || data?.leadNumber || null;
+
+    let friendlyMessage = data?.message;
+    if (!friendlyMessage || friendlyMessage.startsWith("Server error") || /error creating lead/i.test(friendlyMessage)) {
+      if (duplicateField === "mobile") {
+        friendlyMessage = `A lead with this mobile number already exists${existingLeadNumber ? ` (${existingLeadNumber})` : ""}.`;
+      } else if (duplicateField === "email") {
+        friendlyMessage = `A lead with this email address already exists${existingLeadNumber ? ` (${existingLeadNumber})` : ""}.`;
+      } else {
+        friendlyMessage = `A duplicate lead already exists in the system${existingLeadNumber ? ` (${existingLeadNumber})` : ""}.`;
+      }
+    }
+
+    return {
+      status: 409,
+      message: friendlyMessage,
+      duplicateField,
+      existingLeadId,
+      existingLeadNumber
+    };
+  }
+  return null;
+};
+
+/**
  * CRM Service - handles all API communication for Bentork Sales CRM.
  * Consumes live backend endpoints defined in CrmDashboardController, CrmLeadController,
  * CrmCompanyController, CrmContactController, CrmOpportunityController,
@@ -29,8 +68,85 @@ export const crmService = {
     return await apiClient.post("/crm/leads/create", leadData);
   },
 
+  updateLead: async (id, leadData) => {
+    return await apiClient.put(`/crm/leads/${id}`, leadData);
+  },
+
+  deleteLead: async (id) => {
+    return await apiClient.delete(`/crm/leads/${id}`);
+  },
+
   updateLeadStatus: async (id, status) => {
     return await apiClient.put(`/crm/leads/${id}/status`, { status });
+  },
+
+  requestLeadLost: async (id, lostData = {}) => {
+    const finalReason = (
+      lostData.lostReason ||
+      lostData.reason ||
+      lostData.lost_reason ||
+      ""
+    ).trim();
+    const notes = (lostData.notes || lostData.lostNotes || lostData.customReason || "").trim();
+    const combinedReason = notes && finalReason && notes !== finalReason && !finalReason.includes(notes)
+      ? `${finalReason} - ${notes}`
+      : (finalReason || notes || "Other");
+
+    // LostRequestDTO maps @JsonAlias({"reason", "notes", "remark"}) to lostReason.
+    // Sending "notes": "" would overwrite lostReason with empty string in Jackson!
+    return await apiClient.post(`/crm/leads/${id}/lost-request`, {
+      lostReason: combinedReason
+    });
+  },
+
+  approveLeadLost: async (id, actionData = {}) => {
+    const adminNotes = (actionData.adminNotes || actionData.notes || "Approved by Admin").trim();
+    const payload = {
+      adminNotes: adminNotes,
+      notes: adminNotes,
+      action: "APPROVE"
+    };
+    const query = new URLSearchParams({ adminNotes, notes: adminNotes }).toString();
+    try {
+      return await apiClient.put(`/crm/leads/${id}/approve-lost?${query}`, payload);
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        return await apiClient.put(`/crm/leads/${id}/status`, { status: "LOST" });
+      }
+      throw err;
+    }
+  },
+
+  revokeLeadLost: async (id, actionData = {}) => {
+    const adminNotes = (actionData.adminNotes || actionData.notes || "Revoked by Admin").trim();
+    const payload = {
+      adminNotes: adminNotes,
+      notes: adminNotes,
+      action: "REVOKE"
+    };
+    const query = new URLSearchParams({ adminNotes, notes: adminNotes }).toString();
+    try {
+      return await apiClient.put(`/crm/leads/${id}/revoke-lost?${query}`, payload);
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        return await apiClient.put(`/crm/leads/${id}/status`, { status: "CONTACTED" });
+      }
+      throw err;
+    }
+  },
+
+  getPendingLostLeads: async () => {
+    try {
+      const res = await apiClient.get("/crm/leads/pending-lost");
+      return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        const allLeads = await crmService.getAllLeads().catch(() => []);
+        const list = Array.isArray(allLeads) ? allLeads : Array.isArray(allLeads?.content) ? allLeads.content : [];
+        return list.filter((l) => (l.status || "").toUpperCase() === "LOST" || l.lostStatus === "PENDING_APPROVAL" || (l.notes || "").includes("[Lost Reason:"));
+      }
+      throw err;
+    }
   },
 
   convertLeadToOpportunity: async (id) => {
@@ -87,6 +203,21 @@ export const crmService = {
     return await apiClient.post("/crm/contacts/create", contactData);
   },
 
+  updateContact: async (id, contactData) => {
+    try {
+      return await apiClient.put(`/crm/contacts/${id}/update`, contactData);
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        return await apiClient.put(`/crm/contacts/${id}`, contactData);
+      }
+      throw err;
+    }
+  },
+
+  deleteContact: async (id) => {
+    return await apiClient.delete(`/crm/contacts/${id}`);
+  },
+
   getAllContacts: async () => {
     return await apiClient.get("/crm/contacts/all");
   },
@@ -116,9 +247,86 @@ export const crmService = {
     return await apiClient.post("/crm/opportunities/create", opportunityData);
   },
 
+  updateOpportunity: async (id, opportunityData) => {
+    return await apiClient.put(`/crm/opportunities/${id}`, opportunityData);
+  },
+
+  deleteOpportunity: async (id) => {
+    return await apiClient.delete(`/crm/opportunities/${id}`);
+  },
+
   updateOpportunityStage: async (id, stageData) => {
     // stageData: { stage: string, lostReason?: string }
     return await apiClient.put(`/crm/opportunities/${id}/stage`, stageData);
+  },
+
+  requestOpportunityLost: async (id, lostData = {}) => {
+    const finalReason = (
+      lostData.lostReason ||
+      lostData.reason ||
+      lostData.lost_reason ||
+      ""
+    ).trim();
+    const notes = (lostData.notes || lostData.lostNotes || lostData.customReason || "").trim();
+    const combinedReason = notes && finalReason && notes !== finalReason && !finalReason.includes(notes)
+      ? `${finalReason} - ${notes}`
+      : (finalReason || notes || "Other");
+
+    // LostRequestDTO maps @JsonAlias({"reason", "notes", "remark"}) to lostReason.
+    // Sending "notes": "" would overwrite lostReason with empty string in Jackson!
+    return await apiClient.post(`/crm/opportunities/${id}/lost-request`, {
+      lostReason: combinedReason
+    });
+  },
+
+  approveOpportunityLost: async (id, actionData = {}) => {
+    const adminNotes = (actionData.adminNotes || actionData.notes || "Approved by Admin").trim();
+    const payload = {
+      adminNotes: adminNotes,
+      notes: adminNotes,
+      action: "APPROVE"
+    };
+    const query = new URLSearchParams({ adminNotes, notes: adminNotes }).toString();
+    try {
+      return await apiClient.put(`/crm/opportunities/${id}/approve-lost?${query}`, payload);
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        return await apiClient.put(`/crm/opportunities/${id}/stage`, { stage: "LOST" });
+      }
+      throw err;
+    }
+  },
+
+  revokeOpportunityLost: async (id, actionData = {}) => {
+    const adminNotes = (actionData.adminNotes || actionData.notes || "Revoked by Admin").trim();
+    const payload = {
+      adminNotes: adminNotes,
+      notes: adminNotes,
+      action: "REVOKE"
+    };
+    const query = new URLSearchParams({ adminNotes, notes: adminNotes }).toString();
+    try {
+      return await apiClient.put(`/crm/opportunities/${id}/revoke-lost?${query}`, payload);
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        return await apiClient.put(`/crm/opportunities/${id}/stage`, { stage: "NEGOTIATION", lostReason: null });
+      }
+      throw err;
+    }
+  },
+
+  getPendingLostOpportunities: async () => {
+    try {
+      const res = await apiClient.get("/crm/opportunities/pending-lost");
+      return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+    } catch (err) {
+      if (err.status === 404 || err.status === 405) {
+        const allOpps = await crmService.getAllOpportunities().catch(() => []);
+        const list = Array.isArray(allOpps) ? allOpps : Array.isArray(allOpps?.content) ? allOpps.content : [];
+        return list.filter((o) => (o.stage || "").toUpperCase() === "LOST" || o.lostStatus === "PENDING_APPROVAL" || o.lostReason);
+      }
+      throw err;
+    }
   },
 
   getPipelineValue: async () => {
@@ -136,6 +344,14 @@ export const crmService = {
 
   createQuotation: async (quotationData) => {
     return await apiClient.post("/crm/quotations/create", quotationData);
+  },
+
+  updateQuotation: async (id, quotationData) => {
+    return await apiClient.put(`/crm/quotations/${id}`, quotationData);
+  },
+
+  deleteQuotation: async (id) => {
+    return await apiClient.delete(`/crm/quotations/${id}`);
   },
 
   getQuotationById: async (id) => {
@@ -163,14 +379,26 @@ export const crmService = {
   },
 
   // ==================== ORDERS & PAYMENTS ====================
+  getOrderPayments: async (orderId) => {
+    const res = await apiClient.get(`/crm/orders/${orderId}/payments`);
+    return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+  },
+
   recordOrderPayment: async (orderId, payload) => {
-    // Backend endpoint: PUT /api/orders/sales/{id}/record-payment with RecordPaymentDTO { amount }
-    const amountVal = typeof payload === "number" ? payload : payload?.amount;
+    // Primary CRM payment endpoint: POST /api/crm/orders/{id}/payments with CrmRecordPaymentDTO { amount, paymentMethod, referenceNumber, notes }
+    const normalizedPayload = typeof payload === "number"
+      ? { amount: payload }
+      : {
+        amount: payload?.amount,
+        paymentMethod: payload?.paymentMethod,
+        referenceNumber: payload?.referenceNumber,
+        notes: payload?.notes
+      };
     try {
-      return await apiClient.put(`/orders/sales/${orderId}/record-payment`, { amount: amountVal });
+      return await apiClient.post(`/crm/orders/${orderId}/payments`, normalizedPayload);
     } catch (err) {
       if (err.status === 404 || err.status === 405) {
-        return await apiClient.post(`/crm/orders/${orderId}/payments`, payload);
+        return await apiClient.put(`/orders/sales/${orderId}/record-payment`, { amount: normalizedPayload.amount });
       }
       throw err;
     }
@@ -371,10 +599,19 @@ export const crmService = {
     return await apiClient.post("/crm/leads/bulk-tag", { leadIds, tags });
   },
 
-  importLeadsCsv: async (file) => {
-    const formData = new FormData();
-    formData.append("file", file);
+  importLeadsFile: async (fileOrFormData) => {
+    let formData;
+    if (fileOrFormData instanceof FormData) {
+      formData = fileOrFormData;
+    } else {
+      formData = new FormData();
+      formData.append("file", fileOrFormData);
+    }
     return await apiClient.upload("/crm/leads/import", formData);
+  },
+
+  importLeadsCsv: async (fileOrFormData) => {
+    return await crmService.importLeadsFile(fileOrFormData);
   },
 
   // ==================== REQUIREMENTS ====================
@@ -667,10 +904,17 @@ export const crmService = {
   },
 
   // ==================== INDIAMART ====================
-  getIndiaMartLeads: async () => {
+  getIndiaMartLeads: async (params = {}) => {
     try {
-      const res = await apiClient.get("/crm/indiamart/leads");
+      const qs = new URLSearchParams();
+      if (params.paged !== undefined) qs.append("paged", String(params.paged));
+      if (params.page !== undefined) qs.append("page", String(params.page));
+      if (params.size !== undefined) qs.append("size", String(params.size));
+      const query = qs.toString() ? `?${qs.toString()}` : "";
+      const res = await apiClient.get(`/crm/indiamart/leads${query}`);
       if (Array.isArray(res)) return res;
+      if (Array.isArray(res?.content)) return res.content;
+      if (Array.isArray(res?.data)) return res.data;
     } catch {
       // Fallback to searching all leads for source IndiaMART
     }
@@ -710,6 +954,20 @@ export const crmService = {
     } catch {
       return null;
     }
+  },
+
+  getLeadRevenueTrend: async (period = "monthly", year = null, months = null, adminId = null) => {
+    const params = new URLSearchParams();
+    if (period) params.append("period", period);
+    if (year) params.append("year", String(year));
+    if (months) params.append("months", String(months));
+    if (adminId) params.append("adminId", String(adminId));
+    const qs = params.toString();
+    return await apiClient.get(`/crm/analytics/lead-revenue-trend${qs ? `?${qs}` : ""}`);
+  },
+
+  getCurrentSalesTarget: async () => {
+    return await apiClient.get("/crm/targets/current");
   },
 
   // ==================== SETTINGS & MASTER DATA ====================
@@ -779,10 +1037,10 @@ export const crmService = {
       actionPayload: typeof ruleData.actionPayload === "string"
         ? ruleData.actionPayload
         : JSON.stringify({
-            conditionDays: ruleData.conditionDays ?? 7,
-            actionSubject: ruleData.actionSubject || "",
-            targetStatus: ruleData.targetStatus || ""
-          }),
+          conditionDays: ruleData.conditionDays ?? 7,
+          actionSubject: ruleData.actionSubject || "",
+          targetStatus: ruleData.targetStatus || ""
+        }),
       isActive: ruleData.isActive !== undefined ? ruleData.isActive : (ruleData.active !== undefined ? ruleData.active : true)
     };
     try {
@@ -804,10 +1062,10 @@ export const crmService = {
       actionPayload: typeof ruleData.actionPayload === "string"
         ? ruleData.actionPayload
         : JSON.stringify({
-            conditionDays: ruleData.conditionDays ?? 7,
-            actionSubject: ruleData.actionSubject || "",
-            targetStatus: ruleData.targetStatus || ""
-          }),
+          conditionDays: ruleData.conditionDays ?? 7,
+          actionSubject: ruleData.actionSubject || "",
+          targetStatus: ruleData.targetStatus || ""
+        }),
       isActive: ruleData.isActive !== undefined ? ruleData.isActive : (ruleData.active !== undefined ? ruleData.active : true)
     };
     try {
@@ -840,5 +1098,36 @@ export const crmService = {
       }
       throw err;
     }
+  },
+
+  // ==================== ADMIN NOTIFICATIONS ====================
+  getMyAdminNotifications: async (fallbackAdminId) => {
+    try {
+      const res = await apiClient.get("/admin/notifications/my");
+      return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+    } catch (err) {
+      if ((err.status === 404 || err.status === 405) && fallbackAdminId) {
+        const res = await apiClient.get(`/admin/notifications/${fallbackAdminId}`);
+        return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+      }
+      if (err.status === 404) return [];
+      throw err;
+    }
+  },
+
+  getAdminNotifications: async (adminId) => {
+    if (!adminId) return [];
+    try {
+      const res = await apiClient.get(`/admin/notifications/${adminId}`);
+      return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+    } catch (err) {
+      if (err.status === 404) return [];
+      throw err;
+    }
+  },
+
+  markAdminNotificationRead: async (id) => {
+    if (!id) return;
+    return await apiClient.put(`/admin/notifications/mark-read/${id}`, {});
   }
 };

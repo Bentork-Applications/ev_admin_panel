@@ -1,61 +1,21 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Settings, Plus, Edit2, X, CheckCircle2, ShieldAlert, RefreshCw, AlertCircle, Info, Play, Zap, Check, Trash2 } from "lucide-react";
+import {
+  Settings,
+  Plus,
+  Edit2,
+  X,
+  CheckCircle2,
+  RefreshCw,
+  AlertCircle,
+  Zap,
+  Trash2
+} from 'lucide-react';
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
 
-const DEFAULT_MASTER_DATA = [
-  { id: "lead_status", master: "Lead Status", values: "New, Contacted, Qualified, Follow-up, Won, Lost" },
-  { id: "call_outcomes", master: "Call Outcomes", values: "Interested, Call Back, No Answer, Not Interested" },
-  { id: "next_actions", master: "Next Actions", values: "Quote, Brochure, Call Back, Meeting, Visit" },
-  { id: "lead_sources", master: "Lead Sources", values: "IndiaMART, Phone, Website, Referral, Campaign" }
-];
-
-const DEFAULT_AUTOMATIONS = [
-  {
-    id: 1,
-    title: "7-Day Inactive Lead Follow-up",
-    trigger: "lead_no_activity",
-    conditionDays: 7,
-    actionType: "create_task",
-    actionSubject: "Follow up with inactive client",
-    desc: "When lead has no activity for 7 days, automatically create a high-priority follow-up task",
-    active: true
-  },
-  {
-    id: 2,
-    title: "Overdue Follow-up Escalation",
-    trigger: "follow_up_overdue",
-    conditionDays: 1,
-    actionType: "create_task",
-    actionSubject: "Overdue follow-up SLA warning",
-    desc: "Alert sales administrator when a scheduled follow-up is overdue by >24 hours",
-    active: true
-  },
-  {
-    id: 3,
-    title: "Unresponsive Lead Status Transition",
-    trigger: "lead_no_activity",
-    conditionDays: 14,
-    actionType: "update_status",
-    targetStatus: "unresponsive",
-    desc: "Update lead status to unresponsive after 14 days of no contact",
-    active: false
-  },
-  {
-    id: 4,
-    title: "IndiaMART Inbound Immediate Assignment",
-    trigger: "lead_created",
-    conditionDays: 0,
-    actionType: "create_task",
-    actionSubject: "Initial contact with new IndiaMART lead",
-    desc: "Ingest new inquiry → auto-assign owner → schedule first contact task within 1 hour",
-    active: true
-  }
-];
-
 export default function CrmSettingsPage() {
-  const [masterData, setMasterData] = useState(DEFAULT_MASTER_DATA);
-  const [automations, setAutomations] = useState(DEFAULT_AUTOMATIONS);
+  const [masterData, setMasterData] = useState([]);
+  const [automations, setAutomations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [toast, setToast] = useState(null);
@@ -95,29 +55,33 @@ export default function CrmSettingsPage() {
     setError(null);
     try {
       const [settingsRes, autosRes] = await Promise.all([
-        crmService.getAllSettings().catch(() => ({})),
-        crmService.getAutomations().catch(() => [])
+        crmService.getAllSettings(),
+        crmService.getAutomations()
       ]);
 
-      if (Array.isArray(settingsRes) && settingsRes.length > 0) {
-        const mapped = settingsRes.map((item) => ({
-          id: item.key || item.id,
-          master: (item.key || item.name || "").replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
-          values: typeof item.value === "string" ? item.value : JSON.stringify(item.value || item.defaultValue || "")
-        }));
-        if (mapped.length > 0) setMasterData(mapped);
+      if (Array.isArray(settingsRes)) {
+        const mapped = settingsRes.map((item) => {
+          const rawKey = item.settingKey || item.key || item.name || String(item.id || "");
+          const rawVal = item.settingValue ?? item.value ?? item.defaultValue ?? "";
+          return {
+            id: rawKey,
+            master: rawKey.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
+            values: typeof rawVal === "string" ? rawVal : JSON.stringify(rawVal)
+          };
+        });
+        setMasterData(mapped);
       } else if (settingsRes && typeof settingsRes === "object" && Object.keys(settingsRes).length > 0) {
         const mapped = Object.keys(settingsRes).map((k) => ({
           id: k,
           master: k.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
           values: typeof settingsRes[k] === "string" ? settingsRes[k] : JSON.stringify(settingsRes[k])
         }));
-        if (mapped.length > 0) setMasterData(mapped);
+        setMasterData(mapped);
+      } else {
+        setMasterData([]);
       }
 
-      if (Array.isArray(autosRes) && autosRes.length > 0) {
-        setAutomations(autosRes);
-      }
+      setAutomations(Array.isArray(autosRes) ? autosRes : []);
     } catch (err) {
       console.error("Failed to load settings:", err);
       setError(err.message || "Failed to load CRM settings");
@@ -238,12 +202,16 @@ export default function CrmSettingsPage() {
     setExecutingLoading(true);
     try {
       const res = await crmService.executeAutomations();
-      const summary = res && typeof res === "object" ? res : { rulesEvaluated: automations.filter(a => a.active).length, rulesTriggered: 2, actionsCreated: 5 };
-      setExecutionResult(summary);
-      showToast(
-        `Automations executed: ${summary.rulesEvaluated ?? 0} evaluated, ${summary.rulesTriggered ?? 0} triggered, ${summary.actionsCreated ?? 0} actions created`,
-        "success"
-      );
+      if (res && typeof res === "object") {
+        setExecutionResult(res);
+        showToast(
+          `Automations executed: ${res.rulesEvaluated ?? 0} evaluated, ${res.rulesTriggered ?? 0} triggered, ${res.actionsCreated ?? 0} actions created`,
+          "success"
+        );
+      } else {
+        setExecutionResult(null);
+        showToast(typeof res === "string" && res ? res : "Automations executed", "success");
+      }
     } catch (err) {
       console.error("Automation execution error:", err);
       showToast(err.message || "Failed to execute CRM automation rules", "error");

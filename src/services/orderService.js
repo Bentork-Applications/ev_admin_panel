@@ -151,8 +151,8 @@ export const orderService = {
     return res;
   },
 
-  scmDispatchOrder: async (id) => {
-    const res = await apiClient.put(`/orders/scm/${id}/dispatch`, {});
+  scmDispatchOrder: async (id, dispatchData = {}) => {
+    const res = await apiClient.put(`/orders/scm/${id}/dispatch`, dispatchData || {});
     if (res) orderService.saveCachedOrders([res]);
     return res;
   },

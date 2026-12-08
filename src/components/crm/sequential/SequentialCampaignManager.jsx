@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import {
   FileSpreadsheet,
   CheckCircle2,
-  Lock,
   Clock,
   Send,
   Plus,
@@ -11,21 +10,12 @@ import {
   Users,
   MessageSquare,
   History,
-  AlertCircle,
   Calendar,
-  Sparkles,
   ChevronRight,
-  RotateCcw,
-  ShieldCheck,
-  FolderOpen,
-  BarChart2,
   TrendingUp,
-  Layers,
-  ChevronDown,
   Check,
-  Hourglass,
   Save
-} from "lucide-react";
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { SequentialRoundStepper } from "./SequentialRoundStepper";
 import { SequentialLeadSelector } from "./SequentialLeadSelector";
@@ -303,31 +293,36 @@ export const SequentialCampaignManager = ({ showToast, onLeadsImported }) => {
     }
   };
 
-  // Calculate lead objects for given lead IDs
+  // Indexed Map of all leads by String(id) for instant O(1) retrieval
+  const allLeadsById = useMemo(() => {
+    const map = new Map();
+    allLeads.forEach((l) => {
+      if (l && l.id !== undefined && l.id !== null) {
+        map.set(String(l.id), l);
+      }
+    });
+    return map;
+  }, [allLeads]);
+
+  // Calculate lead objects for given lead IDs in O(K) time
   const getLeadObjectsForIds = useCallback(
     (ids = []) => {
-      const stringIdSet = new Set((ids || []).map(String));
-      const matched = allLeads.filter((l) => stringIdSet.has(String(l.id)));
-
-      if (matched.length < ids.length) {
-        const matchedIdSet = new Set(matched.map((m) => String(m.id)));
-        ids.forEach((id) => {
-          if (!matchedIdSet.has(String(id))) {
-            matched.push({
-              id,
-              contactName: `Lead #${id}`,
-              contactPhone: "—",
-              companyName: "—",
-              city: "—",
-              state: "—",
-              status: "NEW"
-            });
-          }
-        });
-      }
-      return matched;
+      if (!ids || ids.length === 0) return [];
+      return ids.map((id) => {
+        const found = allLeadsById.get(String(id));
+        if (found) return found;
+        return {
+          id,
+          contactName: `Lead #${id}`,
+          contactPhone: "—",
+          companyName: "—",
+          city: "—",
+          state: "—",
+          status: "NEW"
+        };
+      });
     },
-    [allLeads]
+    [allLeadsById]
   );
 
   // Current active execution round (lowest incomplete round 1-5)

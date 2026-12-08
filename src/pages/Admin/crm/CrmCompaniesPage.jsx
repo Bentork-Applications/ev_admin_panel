@@ -7,14 +7,8 @@ import {
   Eye,
   Edit2,
   Trash2,
-  Phone,
-  Mail,
-  MapPin,
-  Globe,
-  Layers,
-  CheckCircle2,
-  XCircle
-} from "lucide-react";
+  Phone
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { Toast } from "../../../components/common/Toast";
 import { Company360Drawer } from "../../../components/crm/Company360Drawer";

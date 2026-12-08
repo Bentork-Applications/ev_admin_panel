@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, Building2, Phone, Mail, MapPin, Calendar, Clock, DollarSign, TrendingUp, CheckCircle, FileText, PhoneCall, Plus, RefreshCw } from "lucide-react";
+import { X, Phone } from 'lucide-react';
 import { crmService } from "../../services/crmService";
 
 export const Customer360Modal = ({

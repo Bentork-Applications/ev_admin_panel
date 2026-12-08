@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronDown, Package, Image, Sparkles } from "lucide-react";
+import { ChevronDown, Package } from 'lucide-react';
 
 export default function ProductSalesCard({
   products = [],

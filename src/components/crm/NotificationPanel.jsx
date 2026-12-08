@@ -2,22 +2,18 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   X,
   Bell,
-  Clock,
-  Calendar,
-  AlertTriangle,
-  Phone,
-  Mail,
-  FileText,
   User,
   CheckCircle2,
   RefreshCw,
-  ChevronRight
-} from "lucide-react";
+  AlertTriangle,
+  AlertCircle
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 import {
   formatFollowUpDate,
   formatFollowUpTime
 } from "../../utils/sequentialScheduleUtils";
+import { safeDecodeJwt } from "../../utils/jwtUtils";
 
 export const NotificationPanel = ({
   isOpen,
@@ -27,37 +23,86 @@ export const NotificationPanel = ({
   onComplete,
   refreshTrigger
 }) => {
-  const [filter, setFilter] = useState("all"); // "all", "overdue", "today", "upcoming"
+  const [filter, setFilter] = useState("all"); // "all", "crm_alerts", "overdue", "today", "upcoming"
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // Load scheduled calls and follow-ups from backend
+  // Extract authenticated adminId and role from JWT token or localStorage (never hardcode fallback ID)
+  const token = localStorage.getItem("token");
+  const userRole = (localStorage.getItem("userRole") || "").toUpperCase();
+  const isAdminUser = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
+  const decodedToken = useMemo(() => safeDecodeJwt(token), [token]);
+  const adminId = useMemo(() => {
+    return (
+      localStorage.getItem("adminId") ||
+      localStorage.getItem("userId") ||
+      decodedToken?.adminId ||
+      decodedToken?.userId ||
+      decodedToken?.id ||
+      decodedToken?.subId ||
+      null
+    );
+  }, [decodedToken]);
+
+  // Load scheduled calls, follow-ups, and admin notifications (for ADMIN only) from backend
   const fetchScheduledNotifications = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      // Fetch overdue, today, and upcoming buckets in parallel to assemble notifications
-      const [overdueRes, todayRes, upcomingRes] = await Promise.all([
+      // Fetch overdue, today, upcoming follow-ups, and admin notifications (ADMIN only) in parallel
+      const [overdueRes, todayRes, upcomingRes, adminNotifRes] = await Promise.all([
         crmService.getFollowUps("overdue", 0, 30).catch(() => ({ content: [] })),
         crmService.getFollowUps("today", 0, 30).catch(() => ({ content: [] })),
-        crmService.getFollowUps("upcoming", 0, 30).catch(() => ({ content: [] }))
+        crmService.getFollowUps("upcoming", 0, 30).catch(() => ({ content: [] })),
+        isAdminUser
+          ? crmService.getMyAdminNotifications(adminId).catch(() => [])
+          : Promise.resolve([])
       ]);
 
       const overdueItems = (Array.isArray(overdueRes?.content) ? overdueRes.content : []).map(
-        (item) => ({ ...item, notificationBucket: "overdue" })
+        (item) => ({ ...item, notificationBucket: "overdue", isActivity: true })
       );
       const todayItems = (Array.isArray(todayRes?.content) ? todayRes.content : []).map(
-        (item) => ({ ...item, notificationBucket: "today" })
+        (item) => ({ ...item, notificationBucket: "today", isActivity: true })
       );
       const upcomingItems = (Array.isArray(upcomingRes?.content) ? upcomingRes.content : []).map(
-        (item) => ({ ...item, notificationBucket: "upcoming" })
+        (item) => ({ ...item, notificationBucket: "upcoming", isActivity: true })
       );
 
-      // Merge and deduplicate by unique activity ID, excluding already completed activities
+      // Process Admin Notifications from GET /api/admin/notifications/my
+      const rawAdminNotifs = Array.isArray(adminNotifRes) ? adminNotifRes : [];
+      const adminItems = rawAdminNotifs.map((n) => {
+        const isCrmLost = [
+          "CRM_LEAD_LOST_REQUEST",
+          "CRM_LEAD_LOST_APPROVED",
+          "CRM_LEAD_LOST_REVOKED",
+          "CRM_OPP_LOST_REQUEST",
+          "CRM_OPP_LOST_APPROVED",
+          "CRM_OPP_LOST_REVOKED"
+        ].includes(n.type);
+
+        return {
+          id: `admin_notif_${n.id}`,
+          rawId: n.id,
+          isAdminNotification: true,
+          type: n.type,
+          subject: n.message || n.title || "CRM Admin Notification",
+          message: n.message,
+          isRead: Boolean(n.read ?? n.isRead),
+          isCrmLost,
+          notificationBucket: isCrmLost ? "crm_lost" : "admin",
+          createdAt: n.createdAt
+        };
+      });
+
+      // Filter unread admin notifications
+      const unreadAdminItems = adminItems.filter((n) => !n.isRead);
+
+      // Merge and deduplicate by unique notification ID
       const seen = new Set();
       const combined = [];
-      [...overdueItems, ...todayItems, ...upcomingItems].forEach((item) => {
+      [...unreadAdminItems, ...overdueItems, ...todayItems, ...upcomingItems].forEach((item) => {
         if (!seen.has(item.id) && item.status !== "completed") {
           seen.add(item.id);
           combined.push(item);
@@ -71,7 +116,7 @@ export const NotificationPanel = ({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [adminId, isAdminUser]);
 
   useEffect(() => {
     if (isOpen) {
@@ -99,23 +144,42 @@ export const NotificationPanel = ({
     }
   };
 
+  // Mark Admin Notification as Read (PUT /api/admin/notifications/mark-read/{id})
+  const handleMarkAsRead = async (item, e) => {
+    e?.stopPropagation();
+    if (item.isAdminNotification && item.rawId) {
+      try {
+        await crmService.markAdminNotificationRead(item.rawId);
+      } catch (err) {
+        console.warn("Could not mark notification as read on backend:", err);
+      }
+    }
+    handleDismiss(item.id, e);
+  };
+
   const handleSnooze = async (item, hours = 1, e) => {
     e?.stopPropagation();
     try {
       const now = new Date();
       now.setHours(now.getHours() + hours);
-      const newDate = now.toISOString().split("T")[0];
+      const newDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       const newTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      await crmService.rescheduleFollowUp(item.id, newDate, newTime, "Snoozed from reminder center");
-      fetchScheduledNotifications();
-    } catch {
-      handleDismiss(item.id, e);
+      await crmService.rescheduleActivity(item.id, {
+        newFollowUpDate: newDate,
+        newFollowUpTime: newTime,
+        reason: "Snoozed from reminder center"
+      });
+      await fetchScheduledNotifications();
+    } catch (err) {
+      console.error("Failed to snooze follow-up:", err);
+      setError(err?.message || "Failed to snooze follow-up on server");
     }
   };
 
   // Filtered list according to tab inside notification panel
   const displayedNotifications = useMemo(() => {
     const active = notifications.filter((n) => !dismissedIds.includes(n.id));
+    if (filter === "crm_alerts") return active.filter((n) => n.isAdminNotification || n.notificationBucket === "crm_lost");
     if (filter === "overdue") return active.filter((n) => n.notificationBucket === "overdue");
     if (filter === "today") return active.filter((n) => n.notificationBucket === "today");
     if (filter === "upcoming") return active.filter((n) => n.notificationBucket === "upcoming");
@@ -237,6 +301,11 @@ export const NotificationPanel = ({
           {[
             { id: "all", label: `All (${notifications.length})` },
             {
+              id: "crm_alerts",
+              label: `CRM Alerts (${notifications.filter((n) => n.isAdminNotification || n.notificationBucket === "crm_lost").length})`,
+              isWarning: true
+            },
+            {
               id: "overdue",
               label: `Overdue (${notifications.filter((n) => n.notificationBucket === "overdue").length})`,
               isDanger: true
@@ -263,13 +332,17 @@ export const NotificationPanel = ({
                   filter === tab.id
                     ? tab.isDanger
                       ? "#FEE2E2"
-                      : "#2563EB"
+                      : tab.isWarning
+                        ? "#FEF3C7"
+                        : "#2563EB"
                     : "#F1F5F9",
                 color:
                   filter === tab.id
                     ? tab.isDanger
                       ? "#B91C1C"
-                      : "#ffffff"
+                      : tab.isWarning
+                        ? "#92400E"
+                        : "#ffffff"
                     : "#475569",
                 cursor: "pointer",
                 whiteSpace: "nowrap",
@@ -310,13 +383,103 @@ export const NotificationPanel = ({
                 {filter === "overdue"
                   ? "No overdue follow-ups."
                   : filter === "today"
-                  ? "No more follow-ups due today."
-                  : "No scheduled calls or follow-ups matching this filter."}
+                    ? "No more follow-ups due today."
+                    : "No scheduled calls or follow-ups matching this filter."}
               </p>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               {displayedNotifications.map((item) => {
+                if (item.isAdminNotification) {
+                  const isLostReq = item.type === "CRM_LEAD_LOST_REQUEST" || item.type === "CRM_OPP_LOST_REQUEST";
+                  const isLostApproved = item.type === "CRM_LEAD_LOST_APPROVED" || item.type === "CRM_OPP_LOST_APPROVED";
+
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        padding: "14px",
+                        borderRadius: "12px",
+                        border: isLostReq ? "1.5px solid #FCA5A5" : isLostApproved ? "1.5px solid #86EFAC" : "1.5px solid #FDE68A",
+                        backgroundColor: isLostReq ? "#FFF5F5" : isLostApproved ? "#F0FDF4" : "#FFFDF5",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+                        transition: "all 0.15s ease"
+                      }}
+                    >
+                      {/* Top Row: Type Tag & Time */}
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                        <span
+                          style={{
+                            fontSize: "10.5px",
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: "6px",
+                            backgroundColor: isLostReq ? "#FEE2E2" : isLostApproved ? "#DCFCE7" : "#FEF3C7",
+                            color: isLostReq ? "#B91C1C" : isLostApproved ? "#15803D" : "#B45309"
+                          }}
+                        >
+                          {item.type === "CRM_LEAD_LOST_REQUEST"
+                            ? "⚠️ LEAD LOST REQUEST"
+                            : item.type === "CRM_LEAD_LOST_APPROVED"
+                              ? "✅ LEAD LOST APPROVED"
+                              : item.type === "CRM_LEAD_LOST_REVOKED"
+                                ? "🔄 LEAD LOST REVOKED"
+                                : item.type === "CRM_OPP_LOST_REQUEST"
+                                  ? "⚠️ OPP LOST REQUEST"
+                                  : item.type === "CRM_OPP_LOST_APPROVED"
+                                    ? "✅ OPP LOST APPROVED"
+                                    : item.type === "CRM_OPP_LOST_REVOKED"
+                                      ? "🔄 OPP LOST REVOKED"
+                                      : "🔔 CRM ALERT"}
+                        </span>
+
+                        <span style={{ fontSize: "11px", color: "#64748B" }}>
+                          {item.createdAt ? new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}
+                        </span>
+                      </div>
+
+                      {/* Notification Message */}
+                      <div style={{ fontWeight: 600, color: "#0F172A", fontSize: "13px", marginBottom: "8px", lineHeight: 1.45 }}>
+                        {item.message || item.subject}
+                      </div>
+
+                      {/* Bottom Action Row: Mark as Read */}
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "flex-end",
+                          alignItems: "center",
+                          gap: "8px",
+                          paddingTop: "6px",
+                          borderTop: "1px dashed #E2E8F0"
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => handleMarkAsRead(item, e)}
+                          title="Mark this notification as read"
+                          style={{
+                            padding: "4px 10px",
+                            borderRadius: "6px",
+                            border: "1px solid #BBF7D0",
+                            backgroundColor: "#F0FDF4",
+                            color: "#16A34A",
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px"
+                          }}
+                        >
+                          <CheckCircle2 size={12} />
+                          <span>Mark as Read</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
                 const isOverdue = item.notificationBucket === "overdue";
                 const isToday = item.notificationBucket === "today";
 
@@ -333,8 +496,8 @@ export const NotificationPanel = ({
                       border: isOverdue
                         ? "1.5px solid #FCA5A5"
                         : isToday
-                        ? "1.5px solid #FDE68A"
-                        : "1px solid #E2E8F0",
+                          ? "1.5px solid #FDE68A"
+                          : "1px solid #E2E8F0",
                       backgroundColor: isOverdue ? "#FFF5F5" : isToday ? "#FFFDF5" : "#ffffff",
                       boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
                       cursor: "pointer",

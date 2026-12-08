@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  CheckCircle2,
   Clock,
   AlertCircle,
   Calendar,
@@ -9,7 +8,7 @@ import {
   Sparkles,
   ArrowRight,
   Hourglass
-} from "lucide-react";
+} from 'lucide-react';
 import {
   formatFollowUpDate,
   formatFollowUpTime,

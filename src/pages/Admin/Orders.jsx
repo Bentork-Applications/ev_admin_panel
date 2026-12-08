@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { orderService } from "../../services/orderService";
 import { batteryService } from "../../services/batteryService";
 import { apiClient } from "../../services/apiClient";
@@ -58,6 +59,10 @@ export default function Orders({ userRole: propUserRole }) {
   const [loading, setLoading] = useState(initialCached.length === 0);
   const [error, setError] = useState(null);
   const [toast, setToast] = useState(null);
+
+  // Router Location & Search Params for direct Order Tracking links
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
 
   // Super Admin view mode tab (All, Sales, Production, SCM)
   const [adminStageTab, setAdminStageTab] = useState("ALL");
@@ -179,7 +184,7 @@ export default function Orders({ userRole: propUserRole }) {
 
   // Fetch Orders based on role (100% READ-ONLY GET - NEVER triggers POST or order creation)
   const fetchOrders = useCallback(async () => {
-    if (orders.length === 0) setLoading(true);
+    if (orderService.getCachedOrders().length === 0) setLoading(true);
     setError(null);
     try {
       const fetchedMap = new Map();
@@ -231,6 +236,9 @@ export default function Orders({ userRole: propUserRole }) {
         const id = ord.id || ord.orderNumber;
         const localStatus = localStorage.getItem(`order_status_${id}`);
         const localDelivered = localStorage.getItem(`order_delivered_date_${id}`);
+        const localDispatched = localStorage.getItem(`order_dispatched_date_${id}`);
+        const localCourier = localStorage.getItem(`order_courier_${id}`);
+        const localTracking = localStorage.getItem(`order_tracking_${id}`);
         const localHistory = JSON.parse(localStorage.getItem(`order_history_${id}`) || "[]");
         const localCreatedBy = localStorage.getItem(`order_created_by_${id}`);
         const localWarrantyStart = localStorage.getItem(`order_warranty_start_${id}`);
@@ -331,6 +339,9 @@ export default function Orders({ userRole: propUserRole }) {
           createdBy,
           createdByAdminEmail: createdBy !== "N/A" ? createdBy : ord.createdByAdminEmail,
           orderStatus: localStatus || ord.orderStatus || "sales_registered",
+          courierName: ord.courierName || localCourier || "",
+          trackingId: ord.trackingId || localTracking || "",
+          dispatchedAt: ord.dispatchedAt || localDispatched || null,
           deliveredAt: localDelivered || ord.deliveredAt,
           statusHistory
         };
@@ -375,7 +386,11 @@ export default function Orders({ userRole: propUserRole }) {
       } else {
         details = await orderService.adminGetOrderDetail(orderId);
       }
-      const rawDetails = details || orders.find((o) => o.id === orderId);
+      const cachedList = orderService.getCachedOrders();
+      const rawDetails =
+        details ||
+        orders.find((o) => o.id === orderId || o.orderNumber === orderId) ||
+        cachedList.find((o) => o.id === orderId || o.orderNumber === orderId);
       if (rawDetails) {
         const localStatus = localStorage.getItem(`order_status_${orderId}`);
         const localHistory = JSON.parse(localStorage.getItem(`order_history_${orderId}`) || "[]");
@@ -396,7 +411,10 @@ export default function Orders({ userRole: propUserRole }) {
       }
     } catch (_ERR) {
       void _ERR;
-      const fallback = orders.find((o) => o.id === orderId);
+      const cachedList = orderService.getCachedOrders();
+      const fallback =
+        orders.find((o) => o.id === orderId || o.orderNumber === orderId) ||
+        cachedList.find((o) => o.id === orderId || o.orderNumber === orderId);
       if (fallback) {
         const localHistory = JSON.parse(localStorage.getItem(`order_history_${orderId}`) || "[]");
         setSelectedOrder({
@@ -410,6 +428,16 @@ export default function Orders({ userRole: propUserRole }) {
       }
     }
   }, [isSalesAdmin, isProductionAdmin, isScmAdmin, isSuperAdmin, isAdministrator, orders, showToast]);
+
+  // Auto-open specific order when navigated from WON Lead / Opportunity or direct link
+  useEffect(() => {
+    const rawOrderId = searchParams?.get("orderId") || location?.state?.orderId;
+    if (rawOrderId) {
+      const targetId = !isNaN(Number(rawOrderId)) ? Number(rawOrderId) : rawOrderId;
+      handleViewDetails(targetId);
+      setShowCreateModal(false);
+    }
+  }, [searchParams, location, handleViewDetails]);
 
   // Order Tracking Actions
   const handleOpenAddTracking = useCallback((order) => {
@@ -444,13 +472,13 @@ export default function Orders({ userRole: propUserRole }) {
         setSelectedOrder((prev) =>
           prev
             ? {
-                ...prev,
-                trackingUpdates: Array.isArray(trackingList)
-                  ? trackingList
-                  : Array.isArray(trackingList?.trackingUpdates)
+              ...prev,
+              trackingUpdates: Array.isArray(trackingList)
+                ? trackingList
+                : Array.isArray(trackingList?.trackingUpdates)
                   ? trackingList.trackingUpdates
                   : []
-              }
+            }
             : null
         );
       }
@@ -475,13 +503,13 @@ export default function Orders({ userRole: propUserRole }) {
           setSelectedOrder((prev) =>
             prev
               ? {
-                  ...prev,
-                  trackingUpdates: Array.isArray(trackingList)
-                    ? trackingList
-                    : Array.isArray(trackingList?.trackingUpdates)
+                ...prev,
+                trackingUpdates: Array.isArray(trackingList)
+                  ? trackingList
+                  : Array.isArray(trackingList?.trackingUpdates)
                     ? trackingList.trackingUpdates
                     : []
-                }
+              }
               : null
           );
         }
@@ -523,8 +551,8 @@ export default function Orders({ userRole: propUserRole }) {
 
     if (!data.mobileNumber?.trim()) {
       errors.mobileNumber = "Mobile number is required";
-    } else if (!/^[0-9]{10}$/.test(data.mobileNumber.trim())) {
-      errors.mobileNumber = "Mobile number must be exactly 10 digits";
+    } else if (!/^(?:\+?91)?[0-9]{10}$/.test(data.mobileNumber.trim().replace(/[\s-]/g, ""))) {
+      errors.mobileNumber = "Mobile number must be 10 digits (or +91/91 prefix)";
     }
 
     if (!data.expectedDeliveryDate) {
@@ -984,7 +1012,7 @@ export default function Orders({ userRole: propUserRole }) {
     } finally {
       setSubmitting(false);
     }
-  }, [selectedOrder, recordPaymentAmount, showToast, fetchOrders]);
+  }, [selectedOrder, recordPaymentAmount, showToast, fetchOrders, recordOrderActivity]);
 
   const handleUpdateProductionStatus = useCallback(async (orderId, targetStatus) => {
     setSubmitting(true);
@@ -1022,7 +1050,7 @@ export default function Orders({ userRole: propUserRole }) {
     } finally {
       setSubmitting(false);
     }
-  }, [orders, selectedOrder, showToast, fetchOrders]);
+  }, [selectedOrder, showToast, fetchOrders, recordOrderActivity]);
 
   const generateBarcodeSequence = (startStr, count) => {
     const qty = Math.max(1, Number(count) || 1);
@@ -1459,33 +1487,63 @@ export default function Orders({ userRole: propUserRole }) {
     } finally {
       setSubmitting(false);
     }
-  }, [orderForScm, scmFormData, scmItemDetails, selectedOrder, showToast, fetchOrders, extractWarrantyStartDate]);
+  }, [orderForScm, scmFormData, scmItemDetails, selectedOrder, showToast, fetchOrders, extractWarrantyStartDate, recordOrderActivity]);
 
-  const handleDispatchOrder = useCallback(async (orderId) => {
+  const handleDispatchOrder = useCallback(async (orderId, dispatchPayload = null) => {
+    if (submitting) return;
+
+    const targetOrder = orders.find((o) => String(o.id) === String(orderId)) || (selectedOrder && String(selectedOrder.id) === String(orderId) ? selectedOrder : {}) || {};
+
+    if ((targetOrder.orderStatus || "").toLowerCase() === "dispatched") {
+      showToast("Order is already dispatched", "info");
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const updated = await orderService.scmDispatchOrder(orderId);
-      showToast(`Order dispatched successfully!`, "success");
+      const payload = dispatchPayload && typeof dispatchPayload === "object" ? dispatchPayload : {};
+      const updated = await orderService.scmDispatchOrder(orderId, payload);
+      showToast("Order dispatched successfully!", "success");
+
+      const courier = payload.courierName || updated?.courierName || targetOrder.courierName || "";
+      const tracking = payload.trackingId || updated?.trackingId || targetOrder.trackingId || "N/A";
+      const dispatchedTime = updated?.dispatchedAt || new Date().toISOString();
 
       localStorage.setItem(`order_status_${orderId}`, "dispatched");
+      localStorage.setItem(`order_dispatched_date_${orderId}`, dispatchedTime);
+      if (payload.courierName) localStorage.setItem(`order_courier_${orderId}`, payload.courierName);
+      if (payload.trackingId) localStorage.setItem(`order_tracking_${orderId}`, payload.trackingId);
+
       const updatedHistory = recordOrderActivity(orderId, {
         title: "Order Dispatched",
-        description: `Order shipped with courier partner ${orderToSave?.courierName || ""} (Tracking ID: ${orderToSave?.trackingId || "N/A"})`,
+        description: `Order shipped with courier partner ${courier} (Tracking ID: ${tracking})`,
         status: "dispatched",
         stage: "Dispatched",
-        updatedBy: "SCM Admin"
+        updatedBy: role === "SCM_ADMIN" ? "SCM Admin" : "Administrator"
       });
 
       const orderToSave = {
+        ...targetOrder,
         ...(updated || {}),
         id: orderId,
         orderStatus: "dispatched",
-        dispatchedAt: new Date().toISOString(),
+        dispatchedAt: dispatchedTime,
+        courierName: courier,
+        trackingId: tracking !== "N/A" ? tracking : targetOrder.trackingId,
         statusHistory: updatedHistory
       };
+      void orderToSave;
 
-      if (selectedOrder && selectedOrder.id === orderId) {
-        setSelectedOrder((prev) => ({ ...prev, ...(updated || {}), orderStatus: "dispatched" }));
+      if (selectedOrder && String(selectedOrder.id) === String(orderId)) {
+        setSelectedOrder((prev) => ({
+          ...prev,
+          ...(updated || {}),
+          orderStatus: "dispatched",
+          dispatchedAt: dispatchedTime,
+          courierName: courier || prev?.courierName,
+          trackingId: tracking !== "N/A" ? tracking : prev?.trackingId,
+          statusHistory: updatedHistory
+        }));
       }
       fetchOrders();
     } catch (err) {
@@ -1493,7 +1551,7 @@ export default function Orders({ userRole: propUserRole }) {
     } finally {
       setSubmitting(false);
     }
-  }, [selectedOrder, showToast, fetchOrders, recordOrderActivity]);
+  }, [orders, selectedOrder, showToast, fetchOrders, recordOrderActivity, submitting, role]);
 
   const openDeliverModal = useCallback((order) => {
     if (!order) return;

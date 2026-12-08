@@ -8,15 +8,10 @@ import {
   AlertTriangle,
   AlertCircle,
   Download,
-  RotateCcw,
-  Users,
-  Building,
-  Phone,
   Search,
   Filter,
-  Check,
   ArrowRight
-} from "lucide-react";
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 
 // Helper to normalize phone numbers (strip non-digits, keep last 10 digits for Indian standard)
@@ -250,72 +245,58 @@ export const ExcelLeadImportModal = ({
     return true;
   });
 
-  // Submit and save through backend API
+  // Submit and save through backend multipart endpoint POST /api/crm/leads/import
   const handleConfirmImport = async () => {
-    const rowsToImport = validRows;
-    if (rowsToImport.length === 0) {
-      showToast?.("No valid rows to import", "warning");
+    if (!file) {
+      showToast?.("No file selected for import", "warning");
       return;
     }
 
     setLoading(true);
 
     try {
-      // 1. Convert valid rows into standard CSV text expected by backend CrmLeadController /import
-      // Headers: title,source,city,state,estimatedValue,notes,contactName,contactPhone,contactEmail,companyName
-      const csvHeader = "title,source,city,state,estimatedValue,notes,contactName,contactPhone,contactEmail,companyName\n";
+      // 1. Direct backend multipart upload supporting .xlsx, .xls, and .csv
+      const formData = new FormData();
+      formData.append("file", file);
+      if (skipDuplicates) {
+        formData.append("skipDuplicates", "true");
+      }
 
-      const csvLines = rowsToImport.map((r) => {
-        const title = `${r.name}${r.company ? ` - ${r.company}` : " (Imported Lead)"}`;
-        const source = "campaign_import";
-        const city = r.city || "";
-        const state = r.state || "";
-        const estimatedValue = "";
-        const fileTag = `[File: ${file?.name || "Excel_Import"}]`;
-        const notes = r.notes ? `${fileTag} ${r.notes}` : fileTag;
-        const contactName = r.name;
-        const contactPhone = r.cleanedPhone;
-        const contactEmail = r.email || "";
-        const companyName = r.company || "";
+      const backendResponse = await crmService.importLeadsFile(formData);
 
-        // Escape CSV values
-        const escapeCsv = (str) => {
-          if (!str) return "";
-          const s = String(str).replace(/"/g, '""');
-          return s.includes(",") || s.includes("\n") || s.includes('"') ? `"${s}"` : s;
-        };
+      // Parse response fields according to backend CsvImportResponse DTO
+      const totalRecords =
+        backendResponse?.totalRecords ??
+        backendResponse?.totalCount ??
+        backendResponse?.total ??
+        parsedRows.length;
 
-        return [
-          escapeCsv(title),
-          escapeCsv(source),
-          escapeCsv(city),
-          escapeCsv(state),
-          escapeCsv(estimatedValue),
-          escapeCsv(notes),
-          escapeCsv(contactName),
-          escapeCsv(contactPhone),
-          escapeCsv(contactEmail),
-          escapeCsv(companyName)
-        ].join(",");
-      });
+      const importedCount =
+        backendResponse?.successCount ??
+        backendResponse?.importedCount ??
+        backendResponse?.createdCount ??
+        validRows.length;
 
-      const csvContent = csvHeader + csvLines.join("\n");
-      const csvBlob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const csvFile = new File([csvBlob], (file?.name || "leads_import").replace(/\.[^/.]+$/, "") + ".csv", {
-        type: "text/csv"
-      });
+      const duplicateCount =
+        backendResponse?.duplicateCount ??
+        backendResponse?.skippedCount ??
+        duplicateRows.length;
 
-      // 2. Upload to existing backend endpoint POST /api/crm/leads/import
-      const backendResponse = await crmService.importLeadsCsv(csvFile);
+      const errorCount =
+        backendResponse?.failedCount ??
+        backendResponse?.errorCount ??
+        (Array.isArray(backendResponse?.errors) ? backendResponse.errors.length : invalidRows.length);
 
-      // 3. Save import record session into localStorage as cache for quick search & file name association
+      // 2. Save import record session into localStorage as cache for quick search & file name association
       const importSession = {
         id: `import_${Date.now()}`,
-        fileName: file?.name || "Uploaded_File.xlsx",
+        fileName: file?.name || "Uploaded_File",
         importedAt: new Date().toISOString(),
-        importedCount: backendResponse?.importedCount || rowsToImport.length,
-        skippedCount: backendResponse?.skippedCount || 0,
-        phones: rowsToImport.map((r) => r.cleanedPhone)
+        totalRecords,
+        importedCount,
+        duplicateCount,
+        errorCount,
+        phones: validRows.map((r) => r.cleanedPhone)
       };
 
       try {
@@ -326,21 +307,24 @@ export const ExcelLeadImportModal = ({
       }
 
       setImportResult({
-        total: rowsToImport.length,
-        importedCount: backendResponse?.importedCount || rowsToImport.length,
-        skippedCount: backendResponse?.skippedCount || 0,
+        total: totalRecords,
+        importedCount,
+        duplicateCount,
+        errorCount,
         errors: backendResponse?.errors || [],
-        fileName: file?.name || "Excel File"
+        fileName: file?.name || "Uploaded File"
       });
 
       setStep("result");
-      showToast?.(`Successfully imported ${backendResponse?.importedCount || rowsToImport.length} leads!`, "success");
+      showToast?.(`Import completed: ${importedCount} imported, ${duplicateCount} duplicates skipped`, "success");
 
       // Notify parent to refresh leads & contacts directory
       onSuccess?.({
-        fileName: file?.name || "Imported_Leads.xlsx",
-        importedCount: backendResponse?.importedCount || rowsToImport.length,
-        importedPhones: rowsToImport.map((r) => r.cleanedPhone)
+        fileName: file?.name || "Imported_Leads",
+        importedCount,
+        duplicateCount,
+        errorCount,
+        importedPhones: validRows.map((r) => r.cleanedPhone)
       });
     } catch (err) {
       console.error("Backend import error:", err);
@@ -913,32 +897,48 @@ export const ExcelLeadImportModal = ({
 
             <div
               style={{
-                maxWidth: "380px",
+                maxWidth: "520px",
                 margin: "0 auto 24px",
                 backgroundColor: "#F8FAFC",
                 borderRadius: "12px",
-                padding: "16px",
+                padding: "18px",
                 border: "1px solid #E2E8F0",
                 display: "grid",
-                gridTemplateColumns: "1fr 1fr",
+                gridTemplateColumns: "repeat(4, 1fr)",
                 gap: "12px",
-                textAlign: "left"
+                textAlign: "center"
               }}
             >
-              <div>
+              <div style={{ backgroundColor: "#ffffff", padding: "10px", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
                 <div style={{ fontSize: "11px", fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>
-                  Successfully Saved
+                  Total
+                </div>
+                <div style={{ fontSize: "20px", fontWeight: 700, color: "#0F172A", marginTop: "2px" }}>
+                  {importResult.total}
+                </div>
+              </div>
+              <div style={{ backgroundColor: "#ffffff", padding: "10px", borderRadius: "8px", border: "1px solid #BBF7D0" }}>
+                <div style={{ fontSize: "11px", fontWeight: 600, color: "#16A34A", textTransform: "uppercase" }}>
+                  Imported
                 </div>
                 <div style={{ fontSize: "20px", fontWeight: 700, color: "#10B981", marginTop: "2px" }}>
                   {importResult.importedCount}
                 </div>
               </div>
-              <div>
-                <div style={{ fontSize: "11px", fontWeight: 600, color: "#64748B", textTransform: "uppercase" }}>
-                  Skipped / Ignored
+              <div style={{ backgroundColor: "#ffffff", padding: "10px", borderRadius: "8px", border: "1px solid #FED7AA" }}>
+                <div style={{ fontSize: "11px", fontWeight: 600, color: "#D97706", textTransform: "uppercase" }}>
+                  Duplicates
                 </div>
-                <div style={{ fontSize: "20px", fontWeight: 700, color: "#64748B", marginTop: "2px" }}>
-                  {importResult.skippedCount}
+                <div style={{ fontSize: "20px", fontWeight: 700, color: "#D97706", marginTop: "2px" }}>
+                  {importResult.duplicateCount}
+                </div>
+              </div>
+              <div style={{ backgroundColor: "#ffffff", padding: "10px", borderRadius: "8px", border: "1px solid #FECACA" }}>
+                <div style={{ fontSize: "11px", fontWeight: 600, color: "#DC2626", textTransform: "uppercase" }}>
+                  Validation
+                </div>
+                <div style={{ fontSize: "20px", fontWeight: 700, color: "#DC2626", marginTop: "2px" }}>
+                  {importResult.errorCount || (importResult.errors ? importResult.errors.length : 0)}
                 </div>
               </div>
             </div>

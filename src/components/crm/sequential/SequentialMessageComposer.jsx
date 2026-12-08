@@ -10,23 +10,18 @@ import {
   Film,
   FileSpreadsheet,
   File,
-  AlertCircle,
   MessageSquare,
   Mail,
   Smartphone,
-  Layers,
   Sparkles,
   CheckCircle2,
-  UploadCloud,
   Loader2,
   CheckCheck,
   Calendar,
-  X,
   Clock,
   Lock,
-  Hourglass,
-  ArrowRight
-} from "lucide-react";
+  Hourglass
+} from 'lucide-react';
 import {
   validateAttachmentFile,
   generateImageThumbnail,

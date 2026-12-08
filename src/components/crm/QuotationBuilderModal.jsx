@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, Plus, Trash2, FileText, Building, DollarSign, Calendar, Percent, CheckCircle2 } from "lucide-react";
+import { X, Plus, Trash2, FileText } from 'lucide-react';
 import { crmService } from "../../services/crmService";
 import { productService } from "../../services/productService";
 
@@ -7,6 +7,7 @@ export const QuotationBuilderModal = ({
   isOpen,
   onClose,
   initialOpportunity = null,
+  quotationToEdit = null,
   onQuotationCreated,
   showToast
 }) => {
@@ -34,19 +35,37 @@ export const QuotationBuilderModal = ({
 
   const [submitting, setSubmitting] = useState(false);
 
-  // Initialize dates: default to 30 days ahead
+  // Initialize dates / edit payload
   useEffect(() => {
     if (isOpen) {
-      const d = new Date();
-      d.setDate(d.getDate() + 30);
-      setValidUntil(d.toISOString().split("T")[0]);
+      if (quotationToEdit) {
+        setCompanyId(quotationToEdit.companyId ? String(quotationToEdit.companyId) : "");
+        setOpportunityId(quotationToEdit.opportunityId ? String(quotationToEdit.opportunityId) : "");
+        setValidUntil(quotationToEdit.validUntil ? String(quotationToEdit.validUntil).slice(0, 10) : "");
+        setDiscount(quotationToEdit.discount != null ? Number(quotationToEdit.discount) : 0);
+        setTermsAndConditions(quotationToEdit.termsAndConditions || "");
+        const existingItems = Array.isArray(quotationToEdit.items) && quotationToEdit.items.length > 0
+          ? quotationToEdit.items.map((it) => ({
+              productId: it.productId ? String(it.productId) : "",
+              productDescription: it.productDescription || "",
+              quantity: Number(it.quantity) || 1,
+              unitPrice: Number(it.unitPrice) || 0,
+              totalPrice: (Number(it.quantity) || 1) * (Number(it.unitPrice) || 0)
+            }))
+          : [{ productId: "", productDescription: "", quantity: 1, unitPrice: 0, totalPrice: 0 }];
+        setItems(existingItems);
+      } else {
+        const d = new Date();
+        d.setDate(d.getDate() + 30);
+        setValidUntil(d.toISOString().split("T")[0]);
 
-      if (initialOpportunity) {
-        setOpportunityId(initialOpportunity.id ? String(initialOpportunity.id) : "");
-        setCompanyId(initialOpportunity.companyId ? String(initialOpportunity.companyId) : "");
+        if (initialOpportunity) {
+          setOpportunityId(initialOpportunity.id ? String(initialOpportunity.id) : "");
+          setCompanyId(initialOpportunity.companyId ? String(initialOpportunity.companyId) : "");
+        }
       }
     }
-  }, [isOpen, initialOpportunity]);
+  }, [isOpen, initialOpportunity, quotationToEdit]);
 
   // Load companies, opportunities, and product catalog
   useEffect(() => {
@@ -185,13 +204,19 @@ export const QuotationBuilderModal = ({
         }))
       };
 
-      const created = await crmService.createQuotation(payload);
-      showToast?.(`Quotation ${created.quoteNumber} created successfully`, "success");
-      onQuotationCreated?.(created);
+      if (quotationToEdit?.id) {
+        const updated = await crmService.updateQuotation(quotationToEdit.id, payload);
+        showToast?.(`Quotation ${updated?.quoteNumber || quotationToEdit.quoteNumber || ""} updated successfully`, "success");
+        onQuotationCreated?.(updated);
+      } else {
+        const created = await crmService.createQuotation(payload);
+        showToast?.(`Quotation ${created.quoteNumber} created successfully`, "success");
+        onQuotationCreated?.(created);
+      }
       onClose();
     } catch (err) {
-      console.error("Error creating quotation:", err);
-      showToast?.(err.message || "Failed to create quotation", "error");
+      console.error("Error saving quotation:", err);
+      showToast?.(err.message || "Failed to save quotation", "error");
     } finally {
       setSubmitting(false);
     }
@@ -253,10 +278,12 @@ export const QuotationBuilderModal = ({
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "#111827" }}>
-                Quotation Builder
+                {quotationToEdit ? `Edit Quotation ${quotationToEdit.quoteNumber || ""}` : "Quotation Builder"}
               </h3>
               <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#6B7280" }}>
-                Generate official price estimate with product catalog specifications
+                {quotationToEdit
+                  ? "Update line items, pricing, or validity (editing a SENT quotation bumps its version)"
+                  : "Generate official price estimate with product catalog specifications"}
               </p>
             </div>
           </div>
@@ -605,7 +632,7 @@ export const QuotationBuilderModal = ({
                 gap: "6px"
               }}
             >
-              {submitting ? "Creating..." : "Create Quotation"}
+              {submitting ? (quotationToEdit ? "Saving..." : "Creating...") : (quotationToEdit ? "Save Changes" : "Create Quotation")}
             </button>
           </div>
         </form>

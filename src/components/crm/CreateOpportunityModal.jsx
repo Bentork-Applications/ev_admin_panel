@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, TrendingUp, DollarSign, Calendar, Building, User, Percent, FileText } from "lucide-react";
+import { X, TrendingUp } from 'lucide-react';
 import { crmService } from "../../services/crmService";
 
 export const CreateOpportunityModal = ({
@@ -312,27 +312,6 @@ export const CreateOpportunityModal = ({
                 }}
               />
             </div>
-          </div>
-
-          {/* Live Weighted Value Preview */}
-          <div
-            style={{
-              fontSize: "12px",
-              color: "#475569",
-              backgroundColor: "#F8FAFC",
-              border: "1px solid #E2E8F0",
-              borderRadius: "6px",
-              padding: "6px 12px",
-              marginBottom: "14px",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center"
-            }}
-          >
-            <span>Calculated Weighted Value:</span>
-            <strong style={{ color: "#2563EB" }}>
-              ₹{(((Number(value) || 0) * (Number(probability) || 0)) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
-            </strong>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginBottom: "14px" }}>

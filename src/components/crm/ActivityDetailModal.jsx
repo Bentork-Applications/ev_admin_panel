@@ -8,18 +8,12 @@ import {
   Mail,
   FileText,
   CheckCircle2,
-  AlertTriangle,
   User,
   Building,
-  RefreshCw,
   History,
-  Tag,
   ChevronRight,
-  ExternalLink,
-  Users,
-  Sparkles,
-  Hourglass
-} from "lucide-react";
+  Sparkles
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 import {
   formatFollowUpDate,
@@ -464,6 +458,15 @@ export const ActivityDetailModal = ({
                 alignItems: "center"
               }}
             >
+              {(activity.companyName || activity.company?.name || activity.leadCompanyName) && (
+                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                  <Building size={14} color="#1D4ED8" />
+                  <span>
+                    <strong>Company:</strong> {activity.companyName || activity.company?.name || activity.leadCompanyName}
+                  </span>
+                </div>
+              )}
+
               {activity.contactName && (
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <User size={14} color="#1D4ED8" />

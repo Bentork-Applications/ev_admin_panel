@@ -4,27 +4,20 @@ import {
   TrendingUp,
   Plus,
   RefreshCw,
-  Building,
-  User,
   Search,
   Filter,
   CheckCircle2,
-  XCircle,
-  Eye,
   AlertCircle,
+  AlertTriangle,
+  Eye,
   ArrowRight,
-  ChevronRight,
-  X,
-  FilePlus,
-  Check,
-  Ban
-} from "lucide-react";
+  X
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { Toast } from "../../../components/common/Toast";
 import { CreateOpportunityModal } from "../../../components/crm/CreateOpportunityModal";
 import { OpportunityDetailDrawer } from "../../../components/crm/OpportunityDetailDrawer";
 import { QuotationBuilderModal } from "../../../components/crm/QuotationBuilderModal";
-import { OpportunityStageBadge } from "../../../components/crm/CrmBadge";
 
 export const PIPELINE_STAGES = [
   { id: "QUALIFIED", label: "Qualified", color: "#2563EB", bg: "#EFF6FF", border: "#BFDBFE" },
@@ -33,6 +26,17 @@ export const PIPELINE_STAGES = [
   { id: "NEGOTIATION", label: "Negotiation", color: "#EA580C", bg: "#FFF7ED", border: "#FED7AA" },
   { id: "WON", label: "Won", color: "#16A34A", bg: "#F0FDF4", border: "#BBF7D0" },
   { id: "LOST", label: "Lost", color: "#DC2626", bg: "#FEF2F2", border: "#FECACA" }
+];
+
+export const LOST_REASON_OPTIONS = [
+  "Price too high",
+  "Competitor selected",
+  "Requirement cancelled",
+  "No response",
+  "Not interested",
+  "Budget issue",
+  "Wrong requirement",
+  "Other"
 ];
 
 export const formatINR = (amount) => {
@@ -99,12 +103,27 @@ export const getNextStageInfo = (current) => {
 };
 
 export default function CrmOpportunitiesPage() {
+  const userRole = (localStorage.getItem("userRole") || "").toUpperCase();
+  const isAdmin = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
+  // Pending Lost Review, Approve Lost, and Revoke Lost are restricted ONLY to Administrator (ADMIN)
+  const isReviewAdmin = isAdmin;
+
   const [opportunities, setOpportunities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedOppId, setSelectedOppId] = useState(null);
   const [quotationModalOpp, setQuotationModalOpp] = useState(null);
+
+  // Active Tab: "all" or "pending_lost" (ONLY for Administrator)
+  const [activeTab, setActiveTab] = useState("all");
+
+  // Fallback to "all" if activeTab is pending_lost but user is not Administrator
+  useEffect(() => {
+    if (activeTab === "pending_lost" && !isReviewAdmin) {
+      setActiveTab("all");
+    }
+  }, [activeTab, isReviewAdmin]);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -127,7 +146,12 @@ export default function CrmOpportunitiesPage() {
   const fetchOpportunities = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await crmService.getAllOpportunities();
+      let data;
+      if (activeTab === "pending_lost") {
+        data = await crmService.getPendingLostOpportunities().catch(() => crmService.getAllOpportunities());
+      } else {
+        data = await crmService.getAllOpportunities();
+      }
       setOpportunities(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to load opportunities:", err);
@@ -135,11 +159,52 @@ export default function CrmOpportunitiesPage() {
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [activeTab, showToast]);
 
   useEffect(() => {
     fetchOpportunities();
   }, [fetchOpportunities]);
+
+  // Administration Lost Opportunity Review Handlers
+  const handleApproveLostOpp = async (opp) => {
+    if (!isReviewAdmin) {
+      showToast("Access Denied: Only Administrator can approve lost opportunities.", "error");
+      return;
+    }
+    try {
+      await crmService.approveOpportunityLost(opp.id, { adminNotes: "Opportunity lost approved by Administrator." });
+      await crmService.logActivity({
+        opportunityId: opp.id,
+        activityType: "note",
+        subject: "Lost Status Approved",
+        notes: "Opportunity lost status approved by Administrator."
+      }).catch(() => null);
+      showToast("Opportunity lost status approved successfully", "success");
+      fetchOpportunities();
+    } catch (err) {
+      showToast(err.message || "Failed to approve lost status", "error");
+    }
+  };
+
+  const handleRevokeLostOpp = async (opp) => {
+    if (!isReviewAdmin) {
+      showToast("Access Denied: Only Administrator can revoke lost opportunities.", "error");
+      return;
+    }
+    try {
+      await crmService.revokeOpportunityLost(opp.id, { adminNotes: "Lost action revoked by Admin. Restored to active pipeline." });
+      await crmService.logActivity({
+        opportunityId: opp.id,
+        activityType: "note",
+        subject: "Lost Action Revoked",
+        notes: "Lost action revoked by Admin. Opportunity restored to active pipeline (Negotiation)."
+      }).catch(() => null);
+      showToast("Lost action revoked. Deal restored to active pipeline.", "success");
+      fetchOpportunities();
+    } catch (err) {
+      showToast(err.message || "Failed to revoke lost action", "error");
+    }
+  };
 
   // Unique list of owners for filtering
   const ownersList = useMemo(() => {
@@ -151,43 +216,54 @@ export default function CrmOpportunitiesPage() {
     return Array.from(set);
   }, [opportunities]);
 
-  // Filtered opportunities
+  // Pending Lost Count
+  const pendingLostCount = useMemo(() => {
+    return opportunities.filter(
+      (o) => (o.lostApprovalStatus || "").toUpperCase() === "PENDING" || (o.stage || "").toUpperCase() === "LOST" || o.lostStatus === "PENDING_APPROVAL" || Boolean(o.lostReason)
+    ).length;
+  }, [opportunities]);
+
+  // Filtered opportunities with hoisted invariants
   const filteredOpportunities = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    const filterByStage = stageFilter !== "ALL";
+    const filterByOwner = ownerFilter !== "ALL";
+
     return opportunities.filter((opp) => {
-      const q = searchQuery.toLowerCase().trim();
+      const oppStage = (opp.stage || "").toUpperCase();
+      if (activeTab === "pending_lost") {
+        const isPending = (opp.lostApprovalStatus || "").toUpperCase() === "PENDING" || oppStage === "LOST" || opp.lostStatus === "PENDING_APPROVAL" || Boolean(opp.lostReason);
+        if (!isPending) return false;
+      }
+      if (filterByStage && oppStage !== stageFilter) return false;
+
+      const oppOwner = opp.ownerAdminName || opp.owner || "Unassigned";
+      if (filterByOwner && oppOwner !== ownerFilter) return false;
+
+      if (!q) return true;
+
       const oppIdStr = (opp.opportunityNumber || `OPP-${opp.id}`).toLowerCase();
-      const matchesSearch =
-        !q ||
+      return (
         (opp.title && opp.title.toLowerCase().includes(q)) ||
         (opp.companyName && opp.companyName.toLowerCase().includes(q)) ||
         (opp.contactName && opp.contactName.toLowerCase().includes(q)) ||
         (opp.leadNumber && opp.leadNumber.toLowerCase().includes(q)) ||
-        oppIdStr.includes(q);
-
-      const oppStage = (opp.stage || "").toUpperCase();
-      const matchesStage = stageFilter === "ALL" || oppStage === stageFilter;
-
-      const oppOwner = opp.ownerAdminName || opp.owner || "Unassigned";
-      const matchesOwner = ownerFilter === "ALL" || oppOwner === ownerFilter;
-
-      return matchesSearch && matchesStage && matchesOwner;
+        oppIdStr.includes(q)
+      );
     });
-  }, [opportunities, searchQuery, stageFilter, ownerFilter]);
+  }, [opportunities, activeTab, searchQuery, stageFilter, ownerFilter]);
 
-  // 5 Key Summary Metrics
+  // 4 Key Summary Metrics
   const summary = useMemo(() => {
     let totalDealValue = 0;
-    let weightedValue = 0;
     let wonDeals = 0;
     let activeDeals = 0;
 
     opportunities.forEach((o) => {
       const val = Number(o.value) || 0;
-      const prob = Number(o.probability) || 0;
       const stage = (o.stage || "").toUpperCase();
 
       totalDealValue += val;
-      weightedValue += (val * prob) / 100;
 
       if (stage === "WON") {
         wonDeals += 1;
@@ -199,7 +275,6 @@ export default function CrmOpportunitiesPage() {
     return {
       totalDeals: opportunities.length,
       totalDealValue,
-      weightedValue,
       wonDeals,
       activeDeals
     };
@@ -381,7 +456,62 @@ export default function CrmOpportunitiesPage() {
         </div>
       </div>
 
-      {/* 2. Top Summary Metrics (5 Cards) */}
+      {/* Tab Navigation for Admins / Sales Admins */}
+      {isReviewAdmin && (
+        <div style={{ display: "flex", gap: "8px", marginBottom: "16px", borderBottom: "1px solid #E2E8F0", paddingBottom: "10px" }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab("all")}
+            style={{
+              padding: "8px 16px",
+              borderRadius: "8px",
+              border: "none",
+              backgroundColor: activeTab === "all" ? "#0F172A" : "#F1F5F9",
+              color: activeTab === "all" ? "#ffffff" : "#475569",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              transition: "all 0.15s ease"
+            }}
+          >
+            All Opportunities ({opportunities.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("pending_lost")}
+            style={{
+              padding: "8px 16px",
+              borderRadius: "8px",
+              border: "none",
+              backgroundColor: activeTab === "pending_lost" ? "#DC2626" : "#FEE2E2",
+              color: activeTab === "pending_lost" ? "#ffffff" : "#991B1B",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              transition: "all 0.15s ease"
+            }}
+          >
+            <span>Pending Lost Review</span>
+            <span
+              style={{
+                padding: "2px 7px",
+                borderRadius: "10px",
+                backgroundColor: activeTab === "pending_lost" ? "rgba(255,255,255,0.25)" : "#EF4444",
+                color: "#ffffff",
+                fontSize: "11px",
+                fontWeight: 700
+              }}
+            >
+              {pendingLostCount}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* 2. Top Summary Metrics (4 Cards) */}
       <div
         style={{
           display: "grid",
@@ -423,24 +553,6 @@ export default function CrmOpportunitiesPage() {
           </div>
           <div style={{ fontSize: "20px", fontWeight: 800, color: "#0F172A" }}>
             {formatINR(summary.totalDealValue)}
-          </div>
-        </div>
-
-        {/* Weighted Value */}
-        <div
-          style={{
-            backgroundColor: "#ffffff",
-            borderRadius: "10px",
-            padding: "14px 16px",
-            border: "1px solid #E2E8F0",
-            boxShadow: "0 1px 2px rgba(0,0,0,0.03)"
-          }}
-        >
-          <div style={{ fontSize: "12px", color: "#64748B", fontWeight: 600, marginBottom: "4px" }}>
-            Weighted Value
-          </div>
-          <div style={{ fontSize: "20px", fontWeight: 800, color: "#2563EB" }}>
-            {formatINR(summary.weightedValue)}
           </div>
         </div>
 
@@ -664,8 +776,180 @@ export default function CrmOpportunitiesPage() {
         </div>
       )}
 
-      {/* 5. Pipeline Stages & Kanban Board */}
-      {(loading || opportunities.length > 0) && (
+      {/* 5. Pending Lost Review Section (when activeTab is pending_lost and user is Administrator) */}
+      {isReviewAdmin && activeTab === "pending_lost" && (
+        <div
+          style={{
+            backgroundColor: "#ffffff",
+            borderRadius: "12px",
+            border: "1px solid #E2E8F0",
+            boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+            overflow: "hidden",
+            marginBottom: "24px"
+          }}
+        >
+          <div
+            style={{
+              padding: "16px 20px",
+              backgroundColor: "#FEF2F2",
+              borderBottom: "1px solid #FECACA",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <AlertTriangle size={20} color="#DC2626" />
+              <div>
+                <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 700, color: "#991B1B" }}>
+                  Pending Lost Review Deals
+                </h3>
+                <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#B91C1C" }}>
+                  Review sales deals submitted as Lost. Approve to finalize or Revoke to restore to active pipeline.
+                </p>
+              </div>
+            </div>
+            <span
+              style={{
+                padding: "4px 10px",
+                borderRadius: "12px",
+                backgroundColor: "#DC2626",
+                color: "#ffffff",
+                fontSize: "12px",
+                fontWeight: 700
+              }}
+            >
+              {filteredOpportunities.length} pending
+            </span>
+          </div>
+
+          {filteredOpportunities.length === 0 ? (
+            <div style={{ padding: "40px 20px", textAlign: "center", color: "#64748B" }}>
+              <CheckCircle2 size={36} color="#16A34A" style={{ margin: "0 auto 10px auto" }} />
+              <h4 style={{ margin: "0 0 4px 0", fontSize: "15px", fontWeight: 600, color: "#1E293B" }}>
+                All Lost Requests Reviewed
+              </h4>
+              <p style={{ margin: 0, fontSize: "13px" }}>
+                There are currently no deals pending lost review.
+              </p>
+            </div>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
+                <thead>
+                  <tr style={{ backgroundColor: "#F8FAFC", borderBottom: "1px solid #E2E8F0", textAlign: "left", color: "#475569" }}>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>Opportunity / Deal</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>Company & Contact</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>Value</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>Sales Executive</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600 }}>Lost Reason</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 600, textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOpportunities.map((opp) => (
+                    <tr
+                      key={opp.id}
+                      style={{
+                        borderBottom: "1px solid #F1F5F9",
+                        transition: "background-color 0.15s"
+                      }}
+                    >
+                      <td style={{ padding: "12px 16px" }}>
+                        <div style={{ fontWeight: 600, color: "#0F172A" }}>{opp.title || "Untitled Deal"}</div>
+                        <div style={{ fontSize: "11px", color: "#64748B" }}>
+                          {opp.opportunityNumber || `OPP-${opp.id}`}
+                        </div>
+                      </td>
+                      <td style={{ padding: "12px 16px" }}>
+                        <div style={{ color: "#334155", fontWeight: 500 }}>{opp.companyName || "—"}</div>
+                        <div style={{ fontSize: "11px", color: "#64748B" }}>{opp.contactName || opp.contactPhone || ""}</div>
+                      </td>
+                      <td style={{ padding: "12px 16px", fontWeight: 700, color: "#0F172A" }}>
+                        {formatINR(opp.value || 0)}
+                      </td>
+                      <td style={{ padding: "12px 16px", color: "#475569" }}>
+                        {opp.ownerAdminName || opp.owner || "Unassigned"}
+                      </td>
+                      <td style={{ padding: "12px 16px" }}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "3px 8px",
+                            borderRadius: "6px",
+                            backgroundColor: "#FEF2F2",
+                            color: "#DC2626",
+                            fontSize: "11.5px",
+                            fontWeight: 600,
+                            border: "1px solid #FECACA"
+                          }}
+                        >
+                          {opp.lostReason || "Other"}
+                        </span>
+                      </td>
+                      <td style={{ padding: "12px 16px", textAlign: "right", whiteSpace: "nowrap" }}>
+                        <div style={{ display: "inline-flex", gap: "6px", alignItems: "center" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleApproveLostOpp(opp)}
+                            style={{
+                              padding: "5px 10px",
+                              borderRadius: "6px",
+                              backgroundColor: "#DC2626",
+                              color: "#ffffff",
+                              border: "none",
+                              fontSize: "11.5px",
+                              fontWeight: 600,
+                              cursor: "pointer"
+                            }}
+                          >
+                            Approve Lost
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeLostOpp(opp)}
+                            style={{
+                              padding: "5px 10px",
+                              borderRadius: "6px",
+                              backgroundColor: "#FEF3C7",
+                              color: "#92400E",
+                              border: "1px solid #FCD34D",
+                              fontSize: "11.5px",
+                              fontWeight: 600,
+                              cursor: "pointer"
+                            }}
+                          >
+                            Revoke / Restore
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOppId(opp.id)}
+                            style={{
+                              padding: "5px 10px",
+                              borderRadius: "6px",
+                              backgroundColor: "#F1F5F9",
+                              color: "#334155",
+                              border: "1px solid #CBD5E1",
+                              fontSize: "11.5px",
+                              fontWeight: 600,
+                              cursor: "pointer"
+                            }}
+                          >
+                            View
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 6. Pipeline Stages & Kanban Board (when activeTab is all) */}
+      {activeTab === "all" && (loading || opportunities.length > 0) && (
         <div
           style={{
             display: "grid",
@@ -744,7 +1028,6 @@ export default function CrmOpportunitiesPage() {
                     colOpps.map((opp) => {
                       const dealVal = Number(opp.value) || 0;
                       const prob = Number(opp.probability) || 0;
-                      const weightedVal = (dealVal * prob) / 100;
                       const oppIdDisplay =
                         opp.opportunityNumber || `OPP-${opp.id.toString().padStart(3, "0")}`;
                       const ownerName = opp.ownerAdminName || opp.owner || "Sales";
@@ -813,9 +1096,9 @@ export default function CrmOpportunitiesPage() {
 
                           {/* Company & Contact */}
                           <div style={{ fontSize: "12px", color: "#475569" }}>
-                            {opp.companyName && (
+                            {(opp.companyName || opp.company?.name || opp.leadCompanyName) && (
                               <div style={{ fontWeight: 600, color: "#1E293B" }}>
-                                {opp.companyName}
+                                🏢 {opp.companyName || opp.company?.name || opp.leadCompanyName}
                               </div>
                             )}
                             {opp.contactName && (
@@ -846,11 +1129,6 @@ export default function CrmOpportunitiesPage() {
                             <div style={{ display: "flex", justifyContent: "space-between" }}>
                               <span style={{ color: "#64748B" }}>Probability:</span>
                               <span style={{ color: "#0F172A", fontWeight: 600 }}>{prob}%</span>
-                            </div>
-
-                            <div style={{ display: "flex", justifyContent: "space-between" }}>
-                              <span style={{ color: "#64748B" }}>Weighted Value:</span>
-                              <strong style={{ color: "#2563EB" }}>{formatINR(weightedVal)}</strong>
                             </div>
 
                             <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -1150,30 +1428,67 @@ export default function CrmOpportunitiesPage() {
               </p>
             </div>
 
-            {/* Lost Reason Input if target stage is LOST */}
+            {/* Lost Reason Options if target stage is LOST */}
             {stageChangeModal.targetStage === "LOST" && (
               <div style={{ marginBottom: "16px" }}>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#DC2626", marginBottom: "4px" }}>
-                  Lost Reason *
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#DC2626", marginBottom: "6px" }}>
+                  Select Lost Reason *
                 </label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="e.g. Price too high, Competitor selected, Project cancelled..."
-                  value={stageChangeModal.lostReason}
-                  onChange={(e) =>
-                    setStageChangeModal((prev) => ({ ...prev, lostReason: e.target.value }))
-                  }
-                  style={{
-                    width: "100%",
-                    padding: "8px 10px",
-                    borderRadius: "6px",
-                    border: "1px solid #CBD5E1",
-                    fontSize: "12px",
-                    boxSizing: "border-box",
-                    outline: "none"
-                  }}
-                />
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", marginBottom: "8px" }}>
+                  {LOST_REASON_OPTIONS.map((reason) => {
+                    const isSelected = stageChangeModal.lostReason === reason || (reason === "Other" && !LOST_REASON_OPTIONS.slice(0, -1).includes(stageChangeModal.lostReason) && stageChangeModal.lostReason !== "");
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() =>
+                          setStageChangeModal((prev) => ({
+                            ...prev,
+                            lostReason: reason === "Other" ? (LOST_REASON_OPTIONS.slice(0, -1).includes(prev.lostReason) ? "" : prev.lostReason) : reason
+                          }))
+                        }
+                        style={{
+                          padding: "6px 8px",
+                          borderRadius: "6px",
+                          border: isSelected ? "2px solid #DC2626" : "1px solid #CBD5E1",
+                          backgroundColor: isSelected ? "#FEF2F2" : "#ffffff",
+                          color: isSelected ? "#DC2626" : "#334155",
+                          fontSize: "11.5px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          textAlign: "left"
+                        }}
+                      >
+                        {reason}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(!LOST_REASON_OPTIONS.slice(0, -1).includes(stageChangeModal.lostReason)) && (
+                  <div>
+                    <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#64748B", marginBottom: "3px" }}>
+                      Enter Lost Reason *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Specify custom lost reason..."
+                      value={stageChangeModal.lostReason}
+                      onChange={(e) =>
+                        setStageChangeModal((prev) => ({ ...prev, lostReason: e.target.value }))
+                      }
+                      style={{
+                        width: "100%",
+                        padding: "8px 10px",
+                        borderRadius: "6px",
+                        border: "1px solid #CBD5E1",
+                        fontSize: "12px",
+                        boxSizing: "border-box",
+                        outline: "none"
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 

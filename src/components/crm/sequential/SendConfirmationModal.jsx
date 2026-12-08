@@ -3,17 +3,14 @@ import {
   Send,
   X,
   AlertTriangle,
-  Users,
-  Paperclip,
   Mail,
   MessageSquare,
   Sparkles,
   Calendar,
   Clock,
-  ShieldAlert,
   Loader2,
   CheckCircle2
-} from "lucide-react";
+} from 'lucide-react';
 
 export const SendConfirmationModal = ({
   isOpen,

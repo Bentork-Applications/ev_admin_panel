@@ -3,25 +3,16 @@ import * as XLSX from "xlsx";
 import {
   Upload,
   FileSpreadsheet,
-  CheckCircle2,
   AlertTriangle,
-  AlertCircle,
-  FileText,
   Loader2,
   Download,
-  Info,
   Check,
-  UserPlus,
-  Users,
-  Database,
   Search,
   Sparkles,
   MessageSquare,
   Mail,
-  ChevronRight,
-  RefreshCw,
   X
-} from "lucide-react";
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { staffService } from "../../../services/staffService";
 

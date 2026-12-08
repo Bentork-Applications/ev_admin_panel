@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, Calendar, Clock, RefreshCw } from "lucide-react";
+import { X, RefreshCw } from 'lucide-react';
 import { crmService } from "../../services/crmService";
 
 export const RescheduleModal = ({ activity, isOpen, onClose, onSuccess, showToast }) => {
@@ -34,6 +34,14 @@ export const RescheduleModal = ({ activity, isOpen, onClose, onSuccess, showToas
     e.preventDefault();
     if (!newDate) {
       setError("Please select a new follow-up date");
+      return;
+    }
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    if (newDate < todayLocal) {
+      const msg = "Follow-up date cannot be in the past";
+      setError(msg);
+      showToast?.(msg, "error");
       return;
     }
 

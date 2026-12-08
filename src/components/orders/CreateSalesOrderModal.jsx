@@ -87,8 +87,8 @@ export const CreateSalesOrderModal = React.memo(({
     const errors = {};
     if (!formData.customerName?.trim()) errors.customerName = "Customer Name is required";
     if (!formData.piNumber?.trim()) errors.piNumber = "P.I. Number is required";
-    if (!formData.mobileNumber?.trim() || !/^[0-9]{10}$/.test(formData.mobileNumber.trim())) {
-      errors.mobileNumber = "Valid 10-digit mobile number is required";
+    if (!formData.mobileNumber?.trim() || !/^(?:\+?91)?[0-9]{10}$/.test(formData.mobileNumber.trim().replace(/[\s-]/g, ""))) {
+      errors.mobileNumber = "Valid 10-digit mobile number (or +91/91 prefix) is required";
     }
     if (!formData.expectedDeliveryDate) errors.expectedDeliveryDate = "Expected Delivery Date is required";
     if (!formData.totalInvoiceAmount || parseFloat(formData.totalInvoiceAmount) <= 0) {

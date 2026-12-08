@@ -5,23 +5,13 @@ import {
   Building2,
   Phone,
   Mail,
-  MapPin,
-  Globe,
-  FileText,
-  User,
   Plus,
-  TrendingUp,
-  DollarSign,
-  Calendar,
-  Layers,
-  CheckCircle,
-  Clock,
   Edit2,
   Trash2,
   ExternalLink,
   PhoneCall,
   AlertTriangle
-} from "lucide-react";
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 import { LeadStatusBadge, OpportunityStageBadge, QuotationStatusBadge } from "./CrmBadge";
 import { ActivityTimeline } from "./ActivityTimeline";

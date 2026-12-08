@@ -75,7 +75,7 @@ export default function RoleStaffManagement({
     refresh
   } = useStaffManagement(roleKey);
 
-  const baseUrl = propBaseUrl || import.meta.env.VITE_API_URL;
+  const baseUrl = propBaseUrl || (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL) || "";
 
   const validPage = Math.min(Math.max(currentPage, 1), totalPages);
   const startIndex = (validPage - 1) * itemsPerPage;

@@ -12,11 +12,8 @@ import {
   Phone,
   Mail,
   MapPin,
-  Globe,
   Briefcase,
-  Layers,
   CheckCircle2,
-  XCircle,
   ChevronLeft,
   ChevronRight,
   Filter,
@@ -31,15 +28,11 @@ import {
   ExternalLink,
   FileSpreadsheet,
   MessageSquare,
-  CheckSquare,
-  Square,
-  Copy,
-  FileText,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
   Sparkles
-} from "lucide-react";
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { Toast } from "../../../components/common/Toast";
 import { Company360Drawer } from "../../../components/crm/Company360Drawer";
@@ -137,6 +130,9 @@ export default function CrmCompaniesContactsPage() {
   const [showCreateCompanyModal, setShowCreateCompanyModal] = useState(false);
   const [companyToEdit, setCompanyToEdit] = useState(null);
   const [showCreateContactModal, setShowCreateContactModal] = useState(false);
+  const [contactToEdit, setContactToEdit] = useState(null);
+  const [contactToDelete, setContactToDelete] = useState(null);
+  const [deletingContactLoading, setDeletingContactLoading] = useState(false);
   const [contactPreselectedCompany, setContactPreselectedCompany] = useState(null);
   const [companyToDeactivate, setCompanyToDeactivate] = useState(null);
   const [deactivatingLoading, setDeactivatingLoading] = useState(false);
@@ -210,18 +206,24 @@ export default function CrmCompaniesContactsPage() {
     }
   }, [searchParams, location.state]);
 
-  // Map contacts to their companies for quick lookup
-  const contactsByCompanyId = useMemo(() => {
-    const map = new Map();
+  // Map contacts to their companies and compute primary contacts in a single pass
+  const { contactsByCompanyId, primaryContactByCompanyId } = useMemo(() => {
+    const byComp = new Map();
+    const primaryByComp = new Map();
     contacts.forEach((ct) => {
       if (ct.companyId) {
-        if (!map.has(ct.companyId)) {
-          map.set(ct.companyId, []);
+        if (!byComp.has(ct.companyId)) {
+          byComp.set(ct.companyId, [ct]);
+          primaryByComp.set(ct.companyId, ct);
+        } else {
+          byComp.get(ct.companyId).push(ct);
+          if (ct.isPrimary) {
+            primaryByComp.set(ct.companyId, ct);
+          }
         }
-        map.get(ct.companyId).push(ct);
       }
     });
-    return map;
+    return { contactsByCompanyId: byComp, primaryContactByCompanyId: primaryByComp };
   }, [contacts]);
 
   // Map leads to their companies for quick lookup
@@ -237,21 +239,6 @@ export default function CrmCompaniesContactsPage() {
     });
     return map;
   }, [leads]);
-
-  // Primary contact map for companies
-  const primaryContactByCompanyId = useMemo(() => {
-    const map = new Map();
-    contacts.forEach((ct) => {
-      if (ct.companyId) {
-        if (!map.has(ct.companyId)) {
-          map.set(ct.companyId, ct);
-        } else if (ct.isPrimary) {
-          map.set(ct.companyId, ct);
-        }
-      }
-    });
-    return map;
-  }, [contacts]);
 
   // Derived Imported Leads list (from backend Leads data & local session reference)
   const importedLeads = useMemo(() => {
@@ -625,6 +612,23 @@ export default function CrmCompaniesContactsPage() {
       showToast(err.message || "Failed to deactivate company", "error");
     } finally {
       setDeactivatingLoading(false);
+    }
+  };
+
+  // Delete Contact handler
+  const handleConfirmDeleteContact = async () => {
+    if (!contactToDelete?.id) return;
+    setDeletingContactLoading(true);
+    try {
+      await crmService.deleteContact(contactToDelete.id);
+      showToast(`Contact "${contactToDelete.name}" deleted successfully`, "success");
+      setContactToDelete(null);
+      await fetchData();
+    } catch (err) {
+      console.error("Failed to delete contact:", err);
+      showToast(err.message || "Failed to delete contact", "error");
+    } finally {
+      setDeletingContactLoading(false);
     }
   };
 
@@ -2404,6 +2408,55 @@ export default function CrmCompaniesContactsPage() {
                               </button>
                             )}
 
+                            {/* Edit Contact */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setContactToEdit(ct);
+                                setShowCreateContactModal(true);
+                              }}
+                              title="Edit Contact"
+                              style={{
+                                padding: "5px 8px",
+                                borderRadius: "6px",
+                                backgroundColor: "#EFF6FF",
+                                border: "1px solid #BFDBFE",
+                                color: "#2563EB",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                fontSize: "11.5px",
+                                fontWeight: 600
+                              }}
+                            >
+                              <Edit2 size={12} />
+                              <span>Edit</span>
+                            </button>
+
+                            {/* Delete Contact */}
+                            <button
+                              type="button"
+                              onClick={() => setContactToDelete(ct)}
+                              title="Delete Contact"
+                              style={{
+                                padding: "5px 8px",
+                                borderRadius: "6px",
+                                backgroundColor: "#FEF2F2",
+                                border: "1px solid #FECACA",
+                                color: "#DC2626",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px",
+                                fontSize: "11.5px",
+                                fontWeight: 600
+                              }}
+                            >
+                              <Trash2 size={12} />
+                              <span>Delete</span>
+                            </button>
+
                             {/* Log Call */}
                             <button
                               onClick={() => {
@@ -2905,19 +2958,98 @@ export default function CrmCompaniesContactsPage() {
         />
       )}
 
-      {/* Add Contact Modal */}
+      {/* Add / Edit Contact Modal */}
       {showCreateContactModal && (
         <CreateContactModal
           isOpen={showCreateContactModal}
           onClose={() => {
             setShowCreateContactModal(false);
+            setContactToEdit(null);
             setContactPreselectedCompany(null);
           }}
-          companyId={contactPreselectedCompany?.id}
-          companyName={contactPreselectedCompany?.name}
+          companyId={contactToEdit ? contactToEdit.companyId : contactPreselectedCompany?.id}
+          companyName={contactToEdit ? contactToEdit.companyName : contactPreselectedCompany?.name}
+          contactToEdit={contactToEdit}
           onContactSaved={fetchData}
           showToast={showToast}
         />
+      )}
+
+      {/* Delete Contact Confirmation Modal */}
+      {contactToDelete && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(0, 0, 0, 0.5)",
+            backdropFilter: "blur(3px)",
+            zIndex: 1200,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px"
+          }}
+          onClick={() => !deletingContactLoading && setContactToDelete(null)}
+        >
+          <div
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "420px",
+              padding: "24px",
+              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.2)"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "12px", color: "#DC2626" }}>
+              <AlertTriangle size={24} />
+              <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 700, color: "#0F172A" }}>
+                Delete Contact?
+              </h3>
+            </div>
+            <p style={{ fontSize: "13.5px", color: "#475569", margin: "0 0 16px 0", lineHeight: 1.5 }}>
+              Are you sure you want to delete <strong>"{contactToDelete.name}"</strong>? This action cannot be undone.
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setContactToDelete(null)}
+                disabled={deletingContactLoading}
+                style={{
+                  padding: "8px 16px",
+                  borderRadius: "8px",
+                  border: "1px solid #CBD5E1",
+                  backgroundColor: "#ffffff",
+                  color: "#374151",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteContact}
+                disabled={deletingContactLoading}
+                style={{
+                  padding: "8px 18px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#DC2626",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: deletingContactLoading ? "not-allowed" : "pointer",
+                  opacity: deletingContactLoading ? 0.7 : 1
+                }}
+              >
+                {deletingContactLoading ? "Deleting..." : "Yes, Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Log Call Modal */}

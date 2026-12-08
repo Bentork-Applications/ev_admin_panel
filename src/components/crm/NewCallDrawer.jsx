@@ -1,5 +1,11 @@
 import React, { useState } from "react";
-import { X, Phone, Search, UserCheck, UserPlus, Building, CheckCircle2, Clock, Calendar } from "lucide-react";
+import {
+  X,
+  Phone,
+  Search,
+  UserCheck,
+  UserPlus
+} from 'lucide-react';
 import { crmService } from "../../services/crmService";
 
 const CALL_OUTCOMES = [

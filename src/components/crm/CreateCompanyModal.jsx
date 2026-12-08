@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, Building2, MapPin, Phone, Mail, Globe, FileText, AlertCircle } from "lucide-react";
+import { X, Building2, Phone, AlertCircle } from 'lucide-react';
 import { crmService } from "../../services/crmService";
 
 const COMPANY_TYPES = [

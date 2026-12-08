@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Plus,
   Search,
-  Filter,
   RefreshCw,
   X,
   Edit2,
@@ -11,7 +10,7 @@ import {
   ChevronRight,
   AlertCircle,
   Trash2
-} from "lucide-react";
+} from 'lucide-react';
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
 import { CreateOpportunityModal } from "../../../components/crm/CreateOpportunityModal";

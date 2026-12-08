@@ -4,13 +4,12 @@ import {
   Eye,
   MessageSquare,
   Mail,
-  Paperclip,
   CheckCheck,
   FileText,
   Image as ImageIcon,
   Film,
   File
-} from "lucide-react";
+} from 'lucide-react';
 import { formatFileSize } from "../../../utils/crmAttachmentUtils";
 
 export const MessagePreviewModal = ({

@@ -9,14 +9,9 @@ import {
   Paperclip,
   Phone,
   Mail,
-  Building,
-  Calendar,
   Send,
-  Loader2,
-  MessageSquare,
-  Sparkles,
-  ExternalLink
-} from "lucide-react";
+  Loader2
+} from 'lucide-react';
 
 export const SequentialHistoryView = ({
   roundNumber = 1,

@@ -694,6 +694,11 @@ export default function Dashboard({ onLogout, baseUrl: propBaseUrl }) {
     navigate("/login", { replace: true });
   };
 
+  // Synchronous route guard: never render protected dashboard/CRM routes or trigger child APIs when unauthenticated
+  if (!authService.isAuthenticated()) {
+    return <Navigate to="/login" replace />;
+  }
+
   return (
     <div className="dashboard-container">
       <style>

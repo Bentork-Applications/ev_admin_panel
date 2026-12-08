@@ -7,27 +7,18 @@ import {
   CheckCircle2,
   Plus,
   RefreshCw,
-  PhoneCall,
   User,
-  Building,
   Filter,
   AlertCircle,
   Search,
   ChevronLeft,
   ChevronRight,
-  Mail,
   FileText,
   XCircle,
   RotateCcw,
   ArrowUpDown,
-  Percent,
-  Target,
-  BarChart2,
-  ChevronDown,
-  ExternalLink,
-  Hourglass,
-  Sparkles
-} from "lucide-react";
+  BarChart2
+} from 'lucide-react';
 import { crmService } from "../../../services/crmService";
 import { staffService } from "../../../services/staffService";
 import {
@@ -205,10 +196,16 @@ export default function CrmActivitiesPage() {
 
       const seqActs = extractSequentialActivities(allMergedCampaigns);
 
-      const seqDueToday = seqActs.filter((a) => a.activityStatus === "Due Today").length;
-      const seqOverdue = seqActs.filter((a) => a.activityStatus === "Overdue").length;
-      const seqUpcoming = seqActs.filter((a) => a.activityStatus === "Scheduled" || a.activityStatus === "Waiting").length;
-      const seqCompleted = seqActs.filter((a) => a.activityStatus === "Completed").length;
+      let seqDueToday = 0;
+      let seqOverdue = 0;
+      let seqUpcoming = 0;
+      let seqCompleted = 0;
+      for (const a of seqActs) {
+        if (a.activityStatus === "Due Today") seqDueToday++;
+        else if (a.activityStatus === "Overdue") seqOverdue++;
+        else if (a.activityStatus === "Scheduled" || a.activityStatus === "Waiting") seqUpcoming++;
+        else if (a.activityStatus === "Completed") seqCompleted++;
+      }
 
       setStats({
         todayFollowUps: (res?.todayFollowUps || 0) + seqDueToday,
@@ -310,6 +307,7 @@ export default function CrmActivitiesPage() {
         // Apply client-side search/type filter if user filtered inside a specific follow-up bucket
         if (appliedSearch.trim() || activityTypeFilter || callOutcomeFilter) {
           const q = appliedSearch.toLowerCase().trim();
+          const lowerOutcome = callOutcomeFilter ? callOutcomeFilter.toLowerCase() : "";
           list = list.filter((item) => {
             const matchesSearch =
               !q ||
@@ -320,8 +318,8 @@ export default function CrmActivitiesPage() {
               (item.notes && item.notes.toLowerCase().includes(q));
             const matchesType = !activityTypeFilter || item.activityType === activityTypeFilter;
             const matchesOutcome =
-              !callOutcomeFilter ||
-              (item.callOutcome && item.callOutcome.toLowerCase() === callOutcomeFilter.toLowerCase());
+              !lowerOutcome ||
+              (item.callOutcome && item.callOutcome.toLowerCase() === lowerOutcome);
             return matchesSearch && matchesType && matchesOutcome;
           });
         }
@@ -1501,6 +1499,11 @@ export default function CrmActivitiesPage() {
                           </div>
                         ) : (
                           <>
+                            {(item.companyName || item.company?.name || item.leadCompanyName) && (
+                              <div style={{ fontSize: "11px", color: "#1E293B", fontWeight: 600, display: "flex", alignItems: "center", gap: "3px" }}>
+                                🏢 {item.companyName || item.company?.name || item.leadCompanyName}
+                              </div>
+                            )}
                             <div style={{ fontWeight: 600, color: "#0F172A" }}>
                               {item.contactName || "No Contact"}
                             </div>

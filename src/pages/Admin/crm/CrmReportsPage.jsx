@@ -1,28 +1,13 @@
 import React, { useState, useEffect, useCallback } from "react";
-import {
-  Download,
-  TrendingUp,
-  BarChart2,
-  DollarSign,
-  Award,
-  Users,
-  RefreshCw,
-  Printer,
-  AlertCircle
-} from "lucide-react";
+import { Download, RefreshCw, Printer, AlertCircle } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
   Bar,
   XAxis,
   YAxis,
-  Tooltip,
-  Cell,
-  LineChart,
-  Line,
-  PieChart,
-  Pie
-} from "recharts";
+  Tooltip
+} from 'recharts';
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
 

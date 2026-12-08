@@ -7,21 +7,13 @@ import {
   X,
   Megaphone,
   Send,
-  CheckCircle2,
-  Clock,
-  Calendar,
   AlertCircle,
   ChevronLeft,
   ChevronRight,
   Info,
-  Mail,
-  MessageSquare,
-  Users,
-  Layers,
-  ArrowRight,
   Sparkles,
   Edit3
-} from "lucide-react";
+} from 'lucide-react';
 import { useSearchParams } from "react-router-dom";
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";

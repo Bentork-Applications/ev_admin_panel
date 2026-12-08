@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Users,
   Search,
   Download,
   Trash2,
-  CheckCircle2,
   ArrowRight,
   Save,
   Filter,
@@ -15,11 +13,8 @@ import {
   AlertCircle,
   X,
   Bookmark,
-  Rocket,
-  Layers,
-  Building2,
-  UserCheck
-} from "lucide-react";
+  Rocket
+} from 'lucide-react';
 import { Toast } from "../../../components/common/Toast";
 import { crmService } from "../../../services/crmService";
 
@@ -213,10 +208,13 @@ export default function CrmAudienceBuilderPage() {
     }
   };
 
+  // Fast lookup Set for selected audience IDs
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
   const handleExportExcel = () => {
     const toExport =
-      selectedIds.length > 0
-        ? audienceList.filter((a) => selectedIds.includes(a.id))
+      selectedIdSet.size > 0
+        ? audienceList.filter((a) => selectedIdSet.has(a.id))
         : audienceList;
 
     if (toExport.length === 0) {
@@ -248,19 +246,19 @@ export default function CrmAudienceBuilderPage() {
   };
 
   const handleRemoveSelected = () => {
-    if (selectedIds.length === 0) {
+    if (selectedIdSet.size === 0) {
       showToast("Please select customers to remove from this preview", "error");
       return;
     }
-    setAudienceList(audienceList.filter((a) => !selectedIds.includes(a.id)));
+    setAudienceList(audienceList.filter((a) => !selectedIdSet.has(a.id)));
     setSelectedIds([]);
     showToast("Removed selected customers from this audience preview", "info");
   };
 
   const filteredAudience = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return audienceList;
     return audienceList.filter((a) => {
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
       return (
         (a.name || "").toLowerCase().includes(q) ||
         (a.company || "").toLowerCase().includes(q) ||
@@ -1009,9 +1007,9 @@ export default function CrmAudienceBuilderPage() {
                       <td style={{ padding: "12px 16px" }}>
                         <input
                           type="checkbox"
-                          checked={selectedIds.includes(row.id)}
+                          checked={selectedIdSet.has(row.id)}
                           onChange={() => {
-                            if (selectedIds.includes(row.id)) setSelectedIds(selectedIds.filter((id) => id !== row.id));
+                            if (selectedIdSet.has(row.id)) setSelectedIds(selectedIds.filter((id) => id !== row.id));
                             else setSelectedIds([...selectedIds, row.id]);
                           }}
                           style={{ cursor: "pointer" }}

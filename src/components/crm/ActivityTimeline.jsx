@@ -210,6 +210,13 @@ export const ActivityTimeline = ({
                 </span>
               </div>
 
+              {/* Company Name */}
+              {(item.companyName || item.company?.name || item.leadCompanyName) && (
+                <div style={{ fontSize: "11px", fontWeight: 600, color: "#1E293B", display: "flex", alignItems: "center", gap: "4px" }}>
+                  🏢 {item.companyName || item.company?.name || item.leadCompanyName}
+                </div>
+              )}
+
               {/* Subject */}
               {item.subject && (
                 <div style={{ fontSize: "13px", fontWeight: 600, color: "#111827" }}>

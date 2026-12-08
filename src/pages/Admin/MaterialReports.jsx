@@ -396,7 +396,7 @@ export default function MaterialReports() {
       rows = filteredMaterialOuts.map((m) => {
         const p = m.product || {};
         return [
-          `"${m.referenceId || m.id || ""}"`,
+          `"${m.issueNumber || m.referenceId || (m.id ? `OUT-${m.id}` : "")}"`,
           `"${p.name || m.productName || "Not Available"}"`,
           `"${p.category || m.category || "General"}"`,
           `"${m.quantity || 0}"`,
@@ -609,7 +609,7 @@ export default function MaterialReports() {
         const dateStr = m.transactionDate ? String(m.transactionDate) : m.createdAt ? new Date(m.createdAt).toLocaleDateString("en-IN") : "—";
         return `
           <tr>
-            <td style="font-weight: 700; color: #0F172A;">${m.referenceId || `OUT-${m.id}`}</td>
+            <td style="font-weight: 700; color: #0F172A;">${m.issueNumber || m.referenceId || `OUT-${m.id}`}</td>
             <td style="font-weight: 600;">${p.name || m.productName || "Product Item"}</td>
             <td>${p.category || m.category || "General"}</td>
             <td style="text-align: center; font-weight: 700; color: #2563EB;">${m.quantity || 1}</td>
@@ -1566,7 +1566,7 @@ export default function MaterialReports() {
                         <td style={{ fontWeight: 700, color: "#0F172A" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                             <ArrowUpRight size={15} color="#2563EB" />
-                            {m.referenceId || `OUT-${m.id}`}
+                            {m.issueNumber || m.referenceId || `OUT-${m.id}`}
                           </div>
                         </td>
                         <td style={{ fontWeight: 600, color: "#0F172A" }}>

@@ -3,26 +3,18 @@ import {
   Search,
   Filter,
   ArrowUpDown,
-  CheckSquare,
-  Square,
-  Users,
   User,
   Building,
   Phone,
-  Mail,
   MapPin,
   Save,
-  CheckCircle2,
   AlertCircle,
   ChevronLeft,
   ChevronRight,
-  ShieldCheck,
-  RotateCcw,
-  Sparkles,
   Info,
   Calendar,
   Clock
-} from "lucide-react";
+} from 'lucide-react';
 import {
   formatFollowUpDate,
   formatFollowUpTime
@@ -48,38 +40,35 @@ export const SequentialLeadSelector = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
 
-  // Derive unique states and cities from eligible leads
-  const availableStates = useMemo(() => {
-    const set = new Set();
+  // Single pass extraction of available states, cities, and statuses
+  const { availableStates, availableCities, availableStatuses } = useMemo(() => {
+    const states = new Set();
+    const cities = new Set();
+    const statuses = new Set();
     eligibleLeads.forEach((l) => {
-      if (l.state) set.add(l.state);
+      if (l.state) states.add(l.state);
+      if (l.city) cities.add(l.city);
+      if (l.status) statuses.add(l.status.toUpperCase());
     });
-    return ["ALL", ...Array.from(set).sort()];
+    return {
+      availableStates: ["ALL", ...Array.from(states).sort()],
+      availableCities: ["ALL", ...Array.from(cities).sort()],
+      availableStatuses: ["ALL", ...Array.from(statuses).sort()]
+    };
   }, [eligibleLeads]);
 
-  const availableCities = useMemo(() => {
-    const set = new Set();
-    eligibleLeads.forEach((l) => {
-      if (l.city) set.add(l.city);
-    });
-    return ["ALL", ...Array.from(set).sort()];
-  }, [eligibleLeads]);
+  // Fast lookup set of eligible IDs to prevent repeated Set allocations during clicks
+  const eligibleIdSet = useMemo(() => new Set(eligibleLeads.map((l) => l.id)), [eligibleLeads]);
 
-  const availableStatuses = useMemo(() => {
-    const set = new Set();
-    eligibleLeads.forEach((l) => {
-      if (l.status) set.add(l.status.toUpperCase());
-    });
-    return ["ALL", ...Array.from(set).sort()];
-  }, [eligibleLeads]);
-
-  // Filter and sort eligible leads
+  // Filter and sort eligible leads with hoisted loop invariants
   const filteredLeads = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const hasSearch = Boolean(q);
+
     return eligibleLeads
       .filter((lead) => {
         // Search
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
+        if (hasSearch) {
           const name = (lead.contactName || lead.name || lead.title || "").toLowerCase();
           const phone = (lead.contactPhone || lead.phone || "").toLowerCase();
           const company = (lead.companyName || lead.company || "").toLowerCase();
@@ -154,7 +143,6 @@ export const SequentialLeadSelector = ({
     } else {
       next.add(id);
     }
-    const eligibleIdSet = new Set(eligibleLeads.map((l) => l.id));
     const safeSelected = Array.from(next).filter((i) => eligibleIdSet.has(i));
     onSelectionChange(safeSelected);
   };
@@ -163,7 +151,6 @@ export const SequentialLeadSelector = ({
     if (isCompleted || isLocked) return;
     const next = new Set(selectedSet);
     filteredLeads.forEach((l) => next.add(l.id));
-    const eligibleIdSet = new Set(eligibleLeads.map((l) => l.id));
     const safeSelected = Array.from(next).filter((i) => eligibleIdSet.has(i));
     onSelectionChange(safeSelected);
   };
@@ -185,7 +172,6 @@ export const SequentialLeadSelector = ({
         next.add(l.id);
       }
     });
-    const eligibleIdSet = new Set(eligibleLeads.map((l) => l.id));
     const safeSelected = Array.from(next).filter((i) => eligibleIdSet.has(i));
     onSelectionChange(safeSelected);
   };

@@ -111,8 +111,26 @@ export default function Vendors() {
         inventoryService.getAllMaterialIn().catch(() => [])
       ]);
 
-      setVendorPOs(Array.isArray(posData) ? posData : []);
-      setAllMaterialIns(Array.isArray(matInData) ? matInData : []);
+      const parsedPOs = Array.isArray(posData)
+        ? posData
+        : Array.isArray(posData?.data)
+        ? posData.data
+        : Array.isArray(posData?.content)
+        ? posData.content
+        : Array.isArray(posData?.purchaseOrders)
+        ? posData.purchaseOrders
+        : [];
+
+      const parsedMatIn = Array.isArray(matInData)
+        ? matInData
+        : Array.isArray(matInData?.data)
+        ? matInData.data
+        : Array.isArray(matInData?.content)
+        ? matInData.content
+        : [];
+
+      setVendorPOs(parsedPOs);
+      setAllMaterialIns(parsedMatIn);
     } catch (err) {
       console.error("Error fetching vendor history:", err);
       setHistoryError(err.message || "Failed to load vendor history");
