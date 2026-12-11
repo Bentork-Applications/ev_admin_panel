@@ -106,7 +106,7 @@ export const LogActivityModal = ({
     const initializeForm = async () => {
       let fetchedStaff = [];
       try {
-        const res = await staffService.getAllStaff();
+        const res = await staffService.getCrmStaff();
         fetchedStaff = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
         if (isMounted) {
           setStaffList(fetchedStaff);

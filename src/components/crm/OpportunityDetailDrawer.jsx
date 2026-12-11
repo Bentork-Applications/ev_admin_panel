@@ -211,15 +211,31 @@ export const OpportunityDetailDrawer = ({
       }
 
       if (!orderId) {
-        const contactPerson = opp?.contactName || opp?.companyName || "Valued Customer";
+        const contactPerson = (opp?.contactName || opp?.companyName || "").trim();
+        const rawPhone = (opp?.contactPhone || "").trim().replace(/[\s-]/g, "");
+        const invoiceAmount = Number(opp?.value);
+
+        if (!contactPerson) {
+          showToast?.("Cannot create order: Customer or Contact name is required.", "error");
+          return;
+        }
+        if (!rawPhone || !/^(?:\+?91)?[0-9]{10}$/.test(rawPhone)) {
+          showToast?.("Cannot create order: A valid 10-digit contact phone number is required.", "error");
+          return;
+        }
+        if (!Number.isFinite(invoiceAmount) || invoiceAmount <= 0) {
+          showToast?.("Cannot create order: Opportunity value must be greater than ₹0.", "error");
+          return;
+        }
+
         const orderPayload = {
           customerName: contactPerson,
           companyName: opp?.companyName || null,
-          mobileNumber: (opp?.contactPhone || "").trim() || "9999999999",
+          mobileNumber: rawPhone,
           customerEmail: (opp?.contactEmail || "").trim() || null,
           piNumber: `PI-${Date.now().toString().slice(-6)}`,
           expectedDeliveryDate: opp?.expectedCloseDate || new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
-          totalInvoiceAmount: Number(opp?.value) || 0,
+          totalInvoiceAmount: invoiceAmount,
           receivedAmount: 0,
           priority: "medium",
           orderItems: [
@@ -238,7 +254,8 @@ export const OpportunityDetailDrawer = ({
             orderId = created.id || created.orderNumber;
           }
         } catch (createErr) {
-          console.warn("Could not auto-register order, navigating to orders list:", createErr);
+          showToast?.(createErr?.message || "Failed to register order. Please check opportunity details.", "error");
+          return;
         }
       }
 

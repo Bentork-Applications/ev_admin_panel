@@ -188,7 +188,7 @@ export const LeadDetailDrawer = ({
       const [leadData, activityData, allStaff] = await Promise.all([
         crmService.getLeadById(leadId),
         crmService.getActivitiesForLead(leadId).catch(() => []),
-        staffService.getAllStaff().catch(() => [])
+        staffService.getCrmStaff().catch(() => [])
       ]);
 
       const staffArr = Array.isArray(allStaff)

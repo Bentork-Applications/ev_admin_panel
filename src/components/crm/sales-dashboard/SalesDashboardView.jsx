@@ -115,7 +115,7 @@ export default function SalesDashboardView() {
           isSuperAdmin
             ? orderService.adminGetAllOrders().catch(() => orderService.salesGetMyOrders().catch(() => []))
             : orderService.salesGetMyOrders().catch(() => []),
-          staffService.getAllStaff().catch(() => []),
+          staffService.getCrmStaff().catch(() => []),
           productService.getActiveProducts().catch(() => []),
           crmService.getCurrentSalesTarget().catch(() => null),
           crmService.getLeadRevenueTrend("monthly").catch(() => null)

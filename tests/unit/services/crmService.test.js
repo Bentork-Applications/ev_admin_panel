@@ -301,6 +301,10 @@ describe('crmService - Sales CRM API Layer', () => {
       await staffService.registerStaff({ email: 'sales@bentork.in' });
       assert.strictEqual(capturedCalls[1].method, 'POST');
       assert.strictEqual(capturedCalls[1].url, '/admin/signup');
+
+      await staffService.getCrmStaff({ role: 'SALES_ADMIN' });
+      assert.strictEqual(capturedCalls[2].method, 'GET');
+      assert.strictEqual(capturedCalls[2].url, '/crm/staff?role=SALES_ADMIN');
     });
 
     it('calls Lead, Opportunity, and Quotation update and delete endpoints cleanly', async () => {
@@ -348,6 +352,34 @@ describe('crmService - Sales CRM API Layer', () => {
       assert.strictEqual(capturedCalls[0].url, '/crm/indiamart/leads?paged=true&page=0&size=10');
       assert.strictEqual(leads.length, 1);
       assert.strictEqual(leads[0].id, 1);
+    });
+
+    it('detects existing Lead-linked contact via normalized phone (+91) or case-insensitive email in findExistingContact', async () => {
+      apiClient.get = async (url) => {
+        capturedCalls.push({ method: 'GET', url });
+        if (url.startsWith('/crm/contacts/search')) return null;
+        if (url === '/crm/contacts/all') return [];
+        if (url === '/crm/leads/all') {
+          return [
+            {
+              id: 55,
+              contactName: 'Existing Lead User',
+              contactPhone: '+91 8686011001',
+              contactEmail: 'sj020420@gmail.com',
+              companyName: 'Bentork Test'
+            }
+          ];
+        }
+        return [];
+      };
+
+      const foundByPhone = await crmService.findExistingContact({ phone: '8686011001', email: 'SJ020420@GMAIL.COM' });
+      assert.strictEqual(foundByPhone.leadId, 55);
+      assert.strictEqual(foundByPhone.isLeadMatch, true);
+      assert.strictEqual(foundByPhone.email, 'sj020420@gmail.com');
+
+      const foundByEmailOnly = await crmService.findExistingContact({ phone: '', email: '  SJ020420@GMAIL.COM ' });
+      assert.strictEqual(foundByEmailOnly.leadId, 55);
     });
   });
 

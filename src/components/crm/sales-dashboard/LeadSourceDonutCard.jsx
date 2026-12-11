@@ -160,8 +160,8 @@ export default function LeadSourceDonutCard({
         ) : (
           <>
             {/* Donut Chart with Center Text */}
-            <div style={{ position: "relative", width: "160px", height: "160px", flexShrink: 0 }}>
-              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={180}>
+            <div style={{ position: "relative", width: "160px", height: "160px", minWidth: 0, flexShrink: 0 }}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={160}>
                 <PieChart>
                   <Tooltip
                     formatter={(val, name, item) => [`${val} (${item.payload.percent}%)`, name]}

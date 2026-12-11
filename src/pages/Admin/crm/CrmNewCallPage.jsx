@@ -262,7 +262,7 @@ export default function CrmNewCallPage() {
   useEffect(() => {
     let isMounted = true;
     staffService
-      .getAllStaff()
+      .getCrmStaff()
       .then((res) => {
         if (!isMounted) return;
         const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
@@ -294,10 +294,7 @@ export default function CrmNewCallPage() {
     setSearching(true);
     setErrors({});
     try {
-      let res = null;
-      if (phoneInput) {
-        res = await crmService.searchContactByPhone(phoneInput);
-      }
+      const res = await crmService.findExistingContact({ phone: phoneInput, email: emailInput });
       if (res && res.id) {
         setMatchedContact(res);
         setFormData((prev) => ({
@@ -431,7 +428,8 @@ export default function CrmNewCallPage() {
           durationMinutes: formData.callDurationMinutes ? parseInt(formData.callDurationMinutes, 10) : 10,
           followUpDate: formData.followUpDate || null,
           followUpTime: formData.followUpTime || null,
-          contactId: matchedContact.id,
+          leadId: matchedContact.leadId || undefined,
+          contactId: matchedContact.contactId !== undefined ? matchedContact.contactId : (!matchedContact.isLeadMatch ? matchedContact.id : null),
           companyId: matchedContact.companyId || null
         };
 

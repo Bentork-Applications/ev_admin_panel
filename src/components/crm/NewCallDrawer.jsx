@@ -91,7 +91,7 @@ export const NewCallDrawer = ({ isOpen, onClose, onSuccess, showToast }) => {
     setSearching(true);
     setErrors({});
     try {
-      const res = await crmService.searchContactByPhone(phoneInput);
+      const res = await crmService.findExistingContact({ phone: phoneInput });
       if (res && res.id) {
         setMatchedContact(res);
         setSearchDone(true);

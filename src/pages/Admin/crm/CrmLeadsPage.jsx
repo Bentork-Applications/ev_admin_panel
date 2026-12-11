@@ -278,12 +278,16 @@ export default function CrmLeadsPage() {
   // Load staff list for bulk assignment
   useEffect(() => {
     staffService
-      .getAllStaff()
+      .getCrmStaff()
       .then((data) => {
         const list = Array.isArray(data) ? data : data?.adminUsers || data?.users || [];
         setStaffList(list);
       })
-      .catch((err) => console.error("Failed to load staff list:", err));
+      .catch((err) => {
+        if (err?.status !== 403) {
+          console.error("Failed to load staff list:", err);
+        }
+      });
   }, []);
 
   // IndiaMART manual sync handler
@@ -292,11 +296,11 @@ export default function CrmLeadsPage() {
     try {
       const res = await crmService.syncIndiaMart();
       const count = res?.newLeadsCount ?? res?.count ?? (typeof res === "number" ? res : null);
-      const msg = typeof res === "string" 
-        ? res 
-        : count !== null 
-        ? `Successfully synced ${count} new leads from IndiaMART` 
-        : "Successfully synced inquiries from IndiaMART";
+      const msg = typeof res === "string"
+        ? res
+        : count !== null
+          ? `Successfully synced ${count} new leads from IndiaMART`
+          : "Successfully synced inquiries from IndiaMART";
       showToast(msg, "success");
       fetchLeads();
     } catch (err) {
@@ -1706,8 +1710,8 @@ export default function CrmLeadsPage() {
                         borderLeft: isOverdue
                           ? "3px solid #EF4444"
                           : isToday
-                          ? "3px solid #F59E0B"
-                          : "3px solid transparent"
+                            ? "3px solid #F59E0B"
+                            : "3px solid transparent"
                       }}
                     >
                       <td style={{ padding: "12px 14px" }}>
@@ -1848,10 +1852,10 @@ export default function CrmLeadsPage() {
                       <td style={{ padding: "12px 14px", color: "#64748B", whiteSpace: "nowrap" }}>
                         {lead.createdAt
                           ? new Date(lead.createdAt).toLocaleDateString([], {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric"
-                            })
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric"
+                          })
                           : "—"}
                       </td>
 

@@ -230,6 +230,83 @@ export const crmService = {
     return await apiClient.get(`/crm/contacts/search?phone=${encodeURIComponent(phone)}`);
   },
 
+  findExistingContact: async ({ phone = "", email = "" } = {}) => {
+    const normalizeTenDigits = (val) => {
+      const digits = String(val || "").replace(/\D/g, "");
+      return digits.length >= 10 ? digits.slice(-10) : digits;
+    };
+    const cleanPhone = normalizeTenDigits(phone);
+    const cleanEmail = String(email || "").trim().toLowerCase();
+
+    if (!cleanPhone && !cleanEmail) return null;
+
+    // 1. Primary phone search endpoint
+    if (cleanPhone) {
+      try {
+        const direct = await apiClient.get(`/crm/contacts/search?phone=${encodeURIComponent(cleanPhone)}`);
+        if (direct && direct.id) return direct;
+      } catch {
+        // Continue to contacts/leads fallback lookup
+      }
+    }
+
+    // 2. Search Contacts directory by normalized phone (+91/91-agnostic) or case-insensitive email
+    try {
+      const contactsRes = await apiClient.get("/crm/contacts/all");
+      const contacts = Array.isArray(contactsRes)
+        ? contactsRes
+        : Array.isArray(contactsRes?.content)
+          ? contactsRes.content
+          : Array.isArray(contactsRes?.data)
+            ? contactsRes.data
+            : [];
+      const contactMatch = contacts.find((c) => {
+        const cp = normalizeTenDigits(c.phone || c.mobile || c.mobileNumber);
+        const ce = String(c.email || "").trim().toLowerCase();
+        return (cleanPhone && cp && cp === cleanPhone) || (cleanEmail && ce && ce === cleanEmail);
+      });
+      if (contactMatch && contactMatch.id) return contactMatch;
+    } catch {
+      // Continue to leads lookup
+    }
+
+    // 3. Search Leads directory for Lead-linked contacts
+    try {
+      const leadsRes = await apiClient.get("/crm/leads/all");
+      const leads = Array.isArray(leadsRes)
+        ? leadsRes
+        : Array.isArray(leadsRes?.content)
+          ? leadsRes.content
+          : Array.isArray(leadsRes?.data)
+            ? leadsRes.data
+            : [];
+      const leadMatch = leads.find((l) => {
+        const lp = normalizeTenDigits(l.contactPhone || l.phone);
+        const le = String(l.contactEmail || l.email || "").trim().toLowerCase();
+        return (cleanPhone && lp && lp === cleanPhone) || (cleanEmail && le && le === cleanEmail);
+      });
+      if (leadMatch) {
+        return {
+          id: leadMatch.contactId || leadMatch.id,
+          contactId: leadMatch.contactId || null,
+          leadId: leadMatch.id,
+          name: leadMatch.contactName || leadMatch.title || "Existing Lead Contact",
+          phone: leadMatch.contactPhone || leadMatch.phone || "",
+          email: leadMatch.contactEmail || leadMatch.email || "",
+          designation: leadMatch.designation || "",
+          companyName: leadMatch.companyName || "",
+          companyId: leadMatch.companyId || null,
+          industry: leadMatch.industry || "",
+          isLeadMatch: true
+        };
+      }
+    } catch {
+      // Ignore lookup failure
+    }
+
+    return null;
+  },
+
   // ==================== OPPORTUNITIES ====================
   getKanbanData: async () => {
     return await apiClient.get("/crm/opportunities/kanban");

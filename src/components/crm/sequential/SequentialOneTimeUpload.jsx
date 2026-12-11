@@ -64,7 +64,7 @@ export const SequentialOneTimeUpload = ({
 
   React.useEffect(() => {
     staffService
-      .getAllStaff()
+      .getCrmStaff()
       .then((res) => {
         const list = Array.isArray(res) ? res : res?.data || [];
         setStaffList(list);

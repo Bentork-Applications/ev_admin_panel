@@ -386,7 +386,7 @@ export default function CrmActivitiesPage() {
   // Load staff list for assignee filter
   useEffect(() => {
     staffService
-      .getAllStaff()
+      .getCrmStaff()
       .then((res) => setStaffList(Array.isArray(res) ? res : []))
       .catch((err) => console.error("Failed to load staff list in CrmActivitiesPage:", err));
   }, []);
