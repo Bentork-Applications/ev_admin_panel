@@ -70,3 +70,16 @@ export const extractRoleFromToken = (token) => {
 
   return "";
 };
+
+export const getAuthenticatedUserRole = () => {
+  if (typeof localStorage === "undefined") return "";
+  const token = localStorage.getItem("token");
+  const jwtRole = extractRoleFromToken(token);
+  const storedRole = localStorage.getItem("userRole") || "";
+  return (jwtRole || storedRole || "").toUpperCase();
+};
+
+export const isAdminRole = (role) => {
+  const normalized = String(role || "").toUpperCase();
+  return ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(normalized);
+};

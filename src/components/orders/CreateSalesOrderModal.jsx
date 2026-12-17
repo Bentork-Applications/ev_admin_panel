@@ -55,7 +55,10 @@ export const CreateSalesOrderModal = React.memo(({
   const setSearchTerm = isControlled ? externalSetSearchTerm : setInternalCustomerSearchTerm;
   const showDropdown = isControlled ? (externalShowDropdown || false) : internalShowCustomerDropdown;
   const setShowDropdown = isControlled ? externalSetShowDropdown : setInternalShowCustomerDropdown;
-  const userList = isControlled ? (externalRegisteredUsers || []) : internalRegisteredUsers;
+  const userList = useMemo(
+    () => (isControlled ? (externalRegisteredUsers || []) : internalRegisteredUsers),
+    [isControlled, externalRegisteredUsers, internalRegisteredUsers]
+  );
 
   // Load registered users if not provided externally
   useEffect(() => {

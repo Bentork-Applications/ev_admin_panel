@@ -22,7 +22,7 @@ import { OpportunityStageBadge, QuotationStatusBadge } from "./CrmBadge";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { CreateOrderTrackingModal } from "./CreateOrderTrackingModal";
 import { formatFollowUpDate } from "../../utils/sequentialScheduleUtils";
-import { extractRoleFromToken } from "../../utils/jwtUtils";
+import { getAuthenticatedUserRole, isAdminRole } from "../../utils/jwtUtils";
 
 const STAGES = [
   { id: "QUALIFIED", label: "Qualified", probability: 20 },
@@ -91,11 +91,8 @@ export const OpportunityDetailDrawer = ({
   initialOpp = null,
   initialActivities = []
 }) => {
-  const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
-  const jwtRole = extractRoleFromToken(token);
-  const storedRole = typeof localStorage !== "undefined" ? localStorage.getItem("userRole") : "";
-  const userRole = (jwtRole || storedRole || "").toUpperCase();
-  const isAdmin = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
+  const userRole = getAuthenticatedUserRole();
+  const isAdmin = isAdminRole(userRole);
   // Approve Lost and Revoke Lost actions are restricted ONLY to Administrator (ADMIN)
   const isReviewAdmin = isAdmin;
 

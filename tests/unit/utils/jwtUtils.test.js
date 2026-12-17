@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { safeDecodeJwt, extractRoleFromToken } from '../../../src/utils/jwtUtils.js';
+import { safeDecodeJwt, extractRoleFromToken, getAuthenticatedUserRole, isAdminRole } from '../../../src/utils/jwtUtils.js';
 
 describe('jwtUtils - Safe JWT Decoding and Role Extraction', () => {
   it('returns null for empty, null, or non-string token inputs', () => {
@@ -85,6 +85,31 @@ describe('jwtUtils - Safe JWT Decoding and Role Extraction', () => {
     const emptyPayload = { user: 'guest' };
     const base64 = Buffer.from(JSON.stringify(emptyPayload)).toString('base64');
     assert.strictEqual(extractRoleFromToken(`h.${base64}.s`), '');
+  });
+
+  it('identifies ADMIN roles accurately via isAdminRole', () => {
+    assert.strictEqual(isAdminRole('ADMIN'), true);
+    assert.strictEqual(isAdminRole('super_admin'), true);
+    assert.strictEqual(isAdminRole('ADMINISTRATOR'), true);
+    assert.strictEqual(isAdminRole('SALES_ADMIN'), false);
+    assert.strictEqual(isAdminRole(''), false);
+  });
+
+  it('resolves role from JWT token first and falls back to localStorage userRole', () => {
+    const originalStorage = globalThis.localStorage;
+    const payload = { authorities: ['SALES_ADMIN'] };
+    const token = `h.${Buffer.from(JSON.stringify(payload)).toString('base64')}.s`;
+    globalThis.localStorage = {
+      getItem: (k) => (k === 'token' ? token : k === 'userRole' ? 'ADMIN' : null)
+    };
+    assert.strictEqual(getAuthenticatedUserRole(), 'SALES_ADMIN');
+
+    globalThis.localStorage = {
+      getItem: (k) => (k === 'userRole' ? 'admin' : null)
+    };
+    assert.strictEqual(getAuthenticatedUserRole(), 'ADMIN');
+
+    globalThis.localStorage = originalStorage;
   });
 });
 

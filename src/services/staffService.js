@@ -1,13 +1,10 @@
 import { apiClient } from "./apiClient";
-import { extractRoleFromToken } from "../utils/jwtUtils";
+import { getAuthenticatedUserRole, isAdminRole } from "../utils/jwtUtils";
 
 export const staffService = {
   getAllStaff: async () => {
-    const token = typeof localStorage !== "undefined" ? localStorage.getItem("token") : null;
-    const jwtRole = extractRoleFromToken(token);
-    const storedRole = typeof localStorage !== "undefined" ? localStorage.getItem("userRole") : "";
-    const role = (jwtRole || storedRole || "").toUpperCase();
-    if (role && !["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(role)) {
+    const role = getAuthenticatedUserRole();
+    if (role && !isAdminRole(role)) {
       return [];
     }
     try {

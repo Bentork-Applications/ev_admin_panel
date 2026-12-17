@@ -83,4 +83,17 @@ describe('SCM Dashboard Component Unit Tests', () => {
 
     assert.ok(html.includes('Loading SCM activity data...') || html.includes('scm-data-section'));
   });
+
+  it('uses JWT authorities over stale localStorage userRole for SCM_ADMIN vs ADMIN role detection', async () => {
+    const { getAuthenticatedUserRole, isAdminRole } = await import('../../../src/utils/jwtUtils.js');
+    const originalStorage = globalThis.localStorage;
+    const scmToken = `h.${Buffer.from(JSON.stringify({ authorities: ['SCM_ADMIN'] })).toString('base64')}.s`;
+    globalThis.localStorage = {
+      getItem: (k) => (k === 'token' ? scmToken : k === 'userRole' ? 'ADMIN' : null)
+    };
+    const role = getAuthenticatedUserRole();
+    assert.strictEqual(role, 'SCM_ADMIN');
+    assert.strictEqual(isAdminRole(role), false);
+    globalThis.localStorage = originalStorage;
+  });
 });

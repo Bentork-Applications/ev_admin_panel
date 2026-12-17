@@ -247,6 +247,10 @@ describe('Sales Panel CRM Frontend Updates (12 Requirements Unit Tests)', () => 
     assert.match(leadModalHtml, /AC Charger/, 'AC Charger option must be available');
     assert.match(leadModalHtml, /DC Charger/, 'DC Charger option must be available');
     assert.match(leadModalHtml, /Charging Station/, 'Charging Station option must be available');
+    assert.match(leadModalHtml, /EV Battery/, 'EV Battery option must be available');
+    assert.match(leadModalHtml, /Auto Battery/, 'Auto Battery option must be available');
+    assert.match(leadModalHtml, /Solar Battery/, 'Solar Battery option must be available');
+    assert.match(leadModalHtml, /Sales/, 'Sales designation option must be available');
     assert.match(leadModalHtml, /Installation/, 'Installation option must be available');
     assert.match(leadModalHtml, /AMC \/ Service/, 'AMC / Service option must be available');
     assert.match(leadModalHtml, /Software/, 'Software option must be available');

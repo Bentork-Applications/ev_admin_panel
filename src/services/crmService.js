@@ -1,5 +1,27 @@
 import { apiClient } from "./apiClient";
 
+const unwrapList = (res) =>
+  Array.isArray(res)
+    ? res
+    : Array.isArray(res?.content)
+      ? res.content
+      : Array.isArray(res?.data)
+        ? res.data
+        : [];
+
+const buildLostReason = (lostData = {}) => {
+  const finalReason = (
+    lostData.lostReason ||
+    lostData.reason ||
+    lostData.lost_reason ||
+    ""
+  ).trim();
+  const notes = (lostData.notes || lostData.lostNotes || lostData.customReason || "").trim();
+  return notes && finalReason && notes !== finalReason && !finalReason.includes(notes)
+    ? `${finalReason} - ${notes}`
+    : (finalReason || notes || "Other");
+};
+
 /**
  * Safely parses API error responses to detect duplicate lead (HTTP 409) conditions.
  * Extracts duplicateField, existingLeadId, existingLeadNumber, and a user-friendly message.
@@ -81,16 +103,7 @@ export const crmService = {
   },
 
   requestLeadLost: async (id, lostData = {}) => {
-    const finalReason = (
-      lostData.lostReason ||
-      lostData.reason ||
-      lostData.lost_reason ||
-      ""
-    ).trim();
-    const notes = (lostData.notes || lostData.lostNotes || lostData.customReason || "").trim();
-    const combinedReason = notes && finalReason && notes !== finalReason && !finalReason.includes(notes)
-      ? `${finalReason} - ${notes}`
-      : (finalReason || notes || "Other");
+    const combinedReason = buildLostReason(lostData);
 
     // LostRequestDTO maps @JsonAlias({"reason", "notes", "remark"}) to lostReason.
     // Sending "notes": "" would overwrite lostReason with empty string in Jackson!
@@ -338,16 +351,7 @@ export const crmService = {
   },
 
   requestOpportunityLost: async (id, lostData = {}) => {
-    const finalReason = (
-      lostData.lostReason ||
-      lostData.reason ||
-      lostData.lost_reason ||
-      ""
-    ).trim();
-    const notes = (lostData.notes || lostData.lostNotes || lostData.customReason || "").trim();
-    const combinedReason = notes && finalReason && notes !== finalReason && !finalReason.includes(notes)
-      ? `${finalReason} - ${notes}`
-      : (finalReason || notes || "Other");
+    const combinedReason = buildLostReason(lostData);
 
     // LostRequestDTO maps @JsonAlias({"reason", "notes", "remark"}) to lostReason.
     // Sending "notes": "" would overwrite lostReason with empty string in Jackson!
@@ -458,7 +462,7 @@ export const crmService = {
   // ==================== ORDERS & PAYMENTS ====================
   getOrderPayments: async (orderId) => {
     const res = await apiClient.get(`/crm/orders/${orderId}/payments`);
-    return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+    return unwrapList(res);
   },
 
   recordOrderPayment: async (orderId, payload) => {
@@ -1181,11 +1185,11 @@ export const crmService = {
   getMyAdminNotifications: async (fallbackAdminId) => {
     try {
       const res = await apiClient.get("/admin/notifications/my");
-      return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+      return unwrapList(res);
     } catch (err) {
       if ((err.status === 404 || err.status === 405) && fallbackAdminId) {
         const res = await apiClient.get(`/admin/notifications/${fallbackAdminId}`);
-        return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+        return unwrapList(res);
       }
       if (err.status === 404) return [];
       throw err;
@@ -1196,7 +1200,7 @@ export const crmService = {
     if (!adminId) return [];
     try {
       const res = await apiClient.get(`/admin/notifications/${adminId}`);
-      return Array.isArray(res) ? res : Array.isArray(res?.content) ? res.content : Array.isArray(res?.data) ? res.data : [];
+      return unwrapList(res);
     } catch (err) {
       if (err.status === 404) return [];
       throw err;

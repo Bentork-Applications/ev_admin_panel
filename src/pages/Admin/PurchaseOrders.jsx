@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { procurementService } from "../../services/procurementService";
 import { productService } from "../../services/productService";
 import { Toast } from "../../components/common/Toast";
+import { getAuthenticatedUserRole } from "../../utils/jwtUtils";
 import {
   FileCheck2,
   Plus,
@@ -41,7 +42,7 @@ export default function PurchaseOrders({ userRole: propUserRole }) {
 
   // Effective Role Check
   const currentRole = useMemo(() => {
-    const rawRole = (propUserRole || localStorage.getItem("userRole") || "").toUpperCase().trim();
+    const rawRole = (propUserRole || getAuthenticatedUserRole() || "").toUpperCase().trim();
     if (rawRole.includes("SCM")) return "SCM_ADMIN";
     if (rawRole.includes("SALES")) return "SALES_ADMIN";
     return "ADMIN";

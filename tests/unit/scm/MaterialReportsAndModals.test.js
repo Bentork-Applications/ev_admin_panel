@@ -167,5 +167,15 @@ describe('Material Reports, SCM Logistics Modal & SCM Admin Unit Tests', () => {
       assert.ok(html.includes('SCM Admin Management'));
       assert.ok(html.includes('Add SCM Admin'));
     });
+
+    it('renders MaterialReports date-range filters cleanly with memoized isWithinDateRange', async () => {
+      const { default: MaterialReports } = await import('../../../src/pages/Admin/MaterialReports.jsx');
+      const html = ReactDOMServer.renderToString(
+        React.createElement(MemoryRouter, null, React.createElement(MaterialReports))
+      );
+
+      assert.ok(html.includes('Material Reports'));
+      assert.ok(html.includes('type="date"'));
+    });
   });
 });

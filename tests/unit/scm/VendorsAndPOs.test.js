@@ -94,5 +94,20 @@ describe('Vendors & Purchase Orders Module Unit Tests', () => {
       assert.ok(html.includes('Approved &amp; Open') || html.includes('Approved & Open'));
       assert.ok(html.includes('placeholder="Search PO#, Vendor, Location..."'));
     });
+
+    it('resolves SCM_ADMIN from JWT token when propUserRole is omitted and localStorage.userRole is stale', () => {
+      const originalStorage = globalThis.localStorage;
+      const scmToken = `h.${Buffer.from(JSON.stringify({ authorities: ['SCM_ADMIN'] })).toString('base64')}.s`;
+      globalThis.localStorage = {
+        getItem: (k) => (k === 'token' ? scmToken : k === 'userRole' ? 'SALES_ADMIN' : null)
+      };
+
+      const html = ReactDOMServer.renderToString(
+        React.createElement(MemoryRouter, null, React.createElement(PurchaseOrders))
+      );
+
+      assert.ok(html.includes('Create PO'));
+      globalThis.localStorage = originalStorage;
+    });
   });
 });

@@ -136,7 +136,7 @@ export default function MaterialReports() {
   }, [products, stocks]);
 
   // Helper date checker
-  const isWithinDateRange = (itemDateStr) => {
+  const isWithinDateRange = useCallback((itemDateStr) => {
     if (!startDate && !endDate) return true;
     if (!itemDateStr) return false;
     const itemDate = new Date(itemDateStr).getTime();
@@ -151,7 +151,7 @@ export default function MaterialReports() {
       if (itemDate > end) return false;
     }
     return true;
-  };
+  }, [startDate, endDate]);
 
   // Helper note parser
   const parseNotesField = (notesStr) => {
@@ -206,7 +206,7 @@ export default function MaterialReports() {
 
       return true;
     });
-  }, [materialIns, purchaseOrders, searchQuery, selectedVendorFilter, startDate, endDate]);
+  }, [materialIns, purchaseOrders, searchQuery, selectedVendorFilter, isWithinDateRange]);
 
   // 2. Filtered Material OUT Report
   const filteredMaterialOuts = useMemo(() => {
@@ -235,7 +235,7 @@ export default function MaterialReports() {
 
       return true;
     });
-  }, [materialOuts, searchQuery, selectedCategoryFilter, startDate, endDate]);
+  }, [materialOuts, searchQuery, selectedCategoryFilter, isWithinDateRange]);
 
   // 3. Filtered Inventory Stock Report
   const filteredStocks = useMemo(() => {
@@ -327,7 +327,7 @@ export default function MaterialReports() {
 
       return true;
     });
-  }, [purchaseOrders, searchQuery, selectedVendorFilter, selectedStatusFilter, startDate, endDate]);
+  }, [purchaseOrders, searchQuery, selectedVendorFilter, selectedStatusFilter, isWithinDateRange]);
 
   // Reset all filters
   const handleResetFilters = () => {

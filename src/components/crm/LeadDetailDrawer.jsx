@@ -111,6 +111,7 @@ const CRM_DESIGNATIONS = [
   "Purchase Manager",
   "Procurement Head",
   "Engineer",
+  "Sales",
   "Other"
 ];
 
@@ -119,6 +120,9 @@ const CRM_PRODUCT_OPTIONS = [
   "AC Charger",
   "DC Charger",
   "Charging Station",
+  "EV Battery",
+  "Auto Battery",
+  "Solar Battery",
   "Installation",
   "AMC / Service",
   "Software",

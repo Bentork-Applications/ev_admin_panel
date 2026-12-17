@@ -381,6 +381,38 @@ describe('crmService - Sales CRM API Layer', () => {
       const foundByEmailOnly = await crmService.findExistingContact({ phone: '', email: '  SJ020420@GMAIL.COM ' });
       assert.strictEqual(foundByEmailOnly.leadId, 55);
     });
+
+    it('combines lost reason and notes cleanly in requestLeadLost and requestOpportunityLost', async () => {
+      await crmService.requestLeadLost(10, { reason: 'Price too high', notes: 'Competitor offered 10% less' });
+      assert.strictEqual(capturedCalls[0].url, '/crm/leads/10/lost-request');
+      assert.strictEqual(capturedCalls[0].data.lostReason, 'Price too high - Competitor offered 10% less');
+
+      await crmService.requestOpportunityLost(20, { lostReason: 'Budget issue' });
+      assert.strictEqual(capturedCalls[1].url, '/crm/opportunities/20/lost-request');
+      assert.strictEqual(capturedCalls[1].data.lostReason, 'Budget issue');
+    });
+
+    it('unwraps content/data arrays in getOrderPayments and falls back on 404 in getMyAdminNotifications', async () => {
+      apiClient.get = async (url) => {
+        capturedCalls.push({ method: 'GET', url });
+        if (url === '/crm/orders/77/payments') return { content: [{ id: 1, amount: 5000 }] };
+        if (url === '/admin/notifications/my') {
+          const err = new Error('Not Found');
+          err.status = 404;
+          throw err;
+        }
+        if (url === '/admin/notifications/9') return { data: [{ id: 2, message: 'Fallback' }] };
+        return [];
+      };
+
+      const payments = await crmService.getOrderPayments(77);
+      assert.strictEqual(payments.length, 1);
+      assert.strictEqual(payments[0].amount, 5000);
+
+      const notifs = await crmService.getMyAdminNotifications(9);
+      assert.strictEqual(notifs.length, 1);
+      assert.strictEqual(notifs[0].id, 2);
+    });
   });
 
   describe('Error handling & API Rejections', () => {

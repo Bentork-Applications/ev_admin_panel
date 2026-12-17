@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { procurementService } from "../../../services/procurementService";
 import { inventoryService } from "../../../services/inventoryService";
 import { orderService } from "../../../services/orderService";
+import { getAuthenticatedUserRole, isAdminRole } from "../../../utils/jwtUtils";
 import {
   Building2,
   FileCheck2,
@@ -81,8 +82,8 @@ export default function ScmDashboard() {
     setError(null);
 
     try {
-      const userRole = (localStorage.getItem("userRole") || "").toUpperCase();
-      const isSuperAdmin = ["ADMIN", "SUPER_ADMIN", "ADMINISTRATOR"].includes(userRole);
+      const userRole = getAuthenticatedUserRole();
+      const isSuperAdmin = isAdminRole(userRole);
 
       const [vendorsRes, poRes, matInRes, matOutRes, stockRes, ordersRes] = await Promise.allSettled([
         procurementService.getAllVendors(),
